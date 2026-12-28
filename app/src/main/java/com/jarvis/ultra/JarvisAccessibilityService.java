@@ -110,7 +110,11 @@ public class JarvisAccessibilityService extends AccessibilityService {
             String hintText = hint == null ? "" : hint.toString().toLowerCase(Locale.ROOT);
             if (hintText.contains("password") || hintText.contains("पासवर्ड") ||
                 hintText.contains("otp") || hintText.contains("pin") ||
-                hintText.contains("ओटीपी")) return false;
+                hintText.contains("ओटीपी") || hintText.contains("amount") ||
+                hintText.contains("राशि") || hintText.contains("account") ||
+                hintText.contains("खाता") || hintText.contains("card") ||
+                hintText.contains("cvv") || hintText.contains("upi") ||
+                hintText.contains("bank") || hintText.contains("verification")) return false;
             Bundle args = new Bundle();
             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
             return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
