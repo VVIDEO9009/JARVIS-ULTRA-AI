@@ -131,10 +131,17 @@ async def chat(req: ChatRequest, request: Request):
             for turn in req.history[-16:]
         ]
         contents.append({"role": "user", "parts": [{"text": req.message}]})
+        user_id = getattr(request.state, "user_id", None)
+        saved_context = _memory_context(user_id)
+        system_prompt = (
+            "You are JARVIS ULTRA AI. Reply helpfully and clearly. Use Hindi when the user writes Hindi; "
+            "otherwise follow the user's language. Use the supplied conversation history and saved notes "
+            "as context. Never claim to have performed actions you did not perform."
+        )
+        if saved_context:
+            system_prompt += "\\n\\n" + saved_context
         payload = {
-            "systemInstruction": {
-                "parts": [{"text": "You are JARVIS ULTRA AI. Reply helpfully and clearly. Use Hindi when the user writes Hindi; otherwise follow the user's language. Use the supplied conversation history for context. Never claim to have performed actions you did not perform."}]
-            },
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 1024},
         }
