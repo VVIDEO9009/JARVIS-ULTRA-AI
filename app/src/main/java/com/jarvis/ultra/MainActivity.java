@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private void sendMessage() {
         String q = input.getText().toString().trim(); if (q.isEmpty()) return;
         input.setText(""); addMessage("YOU", q);
+        if (PhoneAutomation.handle(this, q, answer -> showReply(answer, q))) return;
         if (isLocalCommand(q)) {
             String answer = respond(q);
             showReply(answer, q);
