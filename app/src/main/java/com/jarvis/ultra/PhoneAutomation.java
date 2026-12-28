@@ -1,0 +1,164 @@
+package com.jarvis.ultra;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.Activity;
+import android.provider.AlarmClock;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.Settings;
+import android.widget.Toast;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class PhoneAutomation {
+    static final String ACTION_COMMAND = "com.jarvis.ultra.PHONE_COMMAND";
+    static final String EXTRA_COMMAND = "command";
+
+    private PhoneAutomation() {}
+
+    public static boolean handle(Activity activity, String raw, Consumer<String> reply) {
+        String q = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)
+            .replaceFirst("^(jarvis|जार्विस)[, ]*", "");
+        if (q.isEmpty()) return false;
+
+        if (q.contains("फोन कंट्रोल चालू") || q.contains("फोन ऑटोमेशन सेट") ||
+            q.contains("enable phone control") || q.contains("automation setup")) {
+            new android.app.AlertDialog.Builder(activity)
+                .setTitle("JARVIS फोन नियंत्रण")
+                .setMessage("फोन के Back, Home, Recent Apps और स्क्रॉल नियंत्रण के लिए Android की Accessibility अनुमति चाहिए। अनुमति देने पर भी JARVIS केवल आपके स्पष्ट वॉइस कमांड पर काम करेगा।")
+                .setPositiveButton("सेटिंग खोलें", (d, w) ->
+                    activity.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("अभी नहीं", null).show();
+            reply.accept("Android Accessibility सेटिंग खुलने पर ‘JARVIS फोन नियंत्रण’ को आप स्वयं चालू करें।");
+            return true;
+        }
+
+        String action = null;
+        if (q.contains("वापस जाओ") || q.equals("back") || q.contains("गो बैक")) action = "back";
+        else if (q.contains("होम स्क्रीन") || q.equals("home") || q.contains("होम जाओ")) action = "home";
+        else if (q.contains("हाल के ऐप") || q.contains("recent apps") || q.contains("रीसेंट")) action = "recents";
+        else if (q.contains("नोटिफिकेशन") || q.contains("सूचना पैनल")) action = "notifications";
+        else if (q.contains("क्विक सेटिंग") || q.contains("quick settings")) action = "quick_settings";
+        else if (q.contains("नीचे स्क्रॉल") || q.contains("scroll down")) action = "scroll_down";
+        else if (q.contains("ऊपर स्क्रॉल") || q.contains("scroll up")) action = "scroll_up";
+
+        if (action != null) {
+            if (!isAccessibilityEnabled(activity)) {
+                reply.accept("पहले ‘फोन कंट्रोल चालू’ बोलकर Android Accessibility अनुमति चालू करें।");
+                return true;
+            }
+            Intent command = new Intent(ACTION_COMMAND);
+            command.setPackage(activity.getPackageName());
+            command.putExtra(EXTRA_COMMAND, action);
+            activity.sendBroadcast(command);
+            reply.accept("ठीक है, फोन पर " + hindiAction(action) + " कमांड भेज दिया है।");
+            return true;
+        }
+
+        if (q.startsWith("कॉल करो") || q.startsWith("कॉल लगाओ") || q.startsWith("call ")) {
+            Matcher m = Pattern.compile("(?:\\+?91[- ]?)?[6-9][0-9 -]{8,13}").matcher(q);
+            String number = m.find() ? m.group().replaceAll("[^0-9+]", "") : "";
+            Intent dial = new Intent(Intent.ACTION_DIAL);
+            if (!number.isEmpty()) dial.setData(Uri.parse("tel:" + number));
+            try {
+                activity.startActivity(dial);
+                reply.accept(number.isEmpty()
+                    ? "डायलर खुल गया है। नंबर जाँचकर खुद कॉल बटन दबाएँ।"
+                    : "नंबर डायलर में खोला है। नंबर जाँचकर खुद कॉल बटन दबाएँ।");
+            } catch (Exception e) { reply.accept("इस फोन पर डायलर नहीं खुल पाया।"); }
+            return true;
+        }
+
+        if (q.contains("अलार्म") || q.startsWith("set alarm")) {
+            Matcher m = Pattern.compile("([0-1]?[0-9]|2[0-3])[:.]([0-5][0-9])").matcher(q);
+            if (!m.find()) {
+                reply.accept("समय बताइए, जैसे: JARVIS अलार्म 7:30 लगाओ।");
+                return true;
+            }
+            int hour = Integer.parseInt(m.group(1));
+            int minute = Integer.parseInt(m.group(2));
+            Intent alarm = new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS अलार्म");
+            try {
+                activity.startActivity(alarm);
+                reply.accept("अलार्म सेट करने की स्क्रीन खुल गई है। समय जाँचकर पुष्टि करें।");
+            } catch (Exception e) { reply.accept("इस फोन में अलार्म ऐप उपलब्ध नहीं मिला।"); }
+            return true;
+        }
+
+        boolean openCommand = q.startsWith("खोलो ") || q.startsWith("ओपन ") || q.startsWith("open ")
+            || q.endsWith(" खोलो") || q.endsWith(" ओपन") || q.endsWith(" open");
+        if (openCommand) {
+            String wanted = q.replaceFirst("^(खोलो|ओपन|open)\\s*", "")
+                .replaceFirst("\\s+(खोलो|ओपन|open)$", "")
+                .replace(" ऐप", "").trim();
+            String packageName = knownPackage(wanted);
+            Intent launch = packageName == null ? findLauncherApp(activity, wanted) :
+                activity.getPackageManager().getLaunchIntentForPackage(packageName);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    activity.startActivity(launch);
+                    reply.accept("ठीक है, " + wanted + " खोल रहा हूँ।");
+                } catch (Exception e) { reply.accept("यह ऐप अभी नहीं खुल पाया।"); }
+            } else {
+                reply.accept("यह ऐप नहीं मिला। ऐप का नाम साफ़ बोलकर फिर कोशिश करें।");
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isAccessibilityEnabled(Context context) {
+        String enabled = Settings.Secure.getString(
+            context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        String component = new ComponentName(context, JarvisAccessibilityService.class).flattenToString();
+        return enabled != null && enabled.toLowerCase(Locale.ROOT)
+            .contains(component.toLowerCase(Locale.ROOT));
+    }
+
+    private static String hindiAction(String action) {
+        switch (action) {
+            case "back": return "वापस जाने";
+            case "home": return "होम स्क्रीन";
+            case "recents": return "हाल के ऐप";
+            case "notifications": return "नोटिफिकेशन पैनल";
+            case "quick_settings": return "क्विक सेटिंग";
+            case "scroll_down": return "नीचे स्क्रॉल";
+            default: return "ऊपर स्क्रॉल";
+        }
+    }
+
+    private static String knownPackage(String name) {
+        if (name.contains("whatsapp") || name.contains("व्हाट्सएप")) return "com.whatsapp";
+        if (name.contains("youtube") || name.contains("यूट्यूब")) return "com.google.android.youtube";
+        if (name.contains("camera") || name.contains("कैमरा")) return null;
+        if (name.contains("chrome") || name.contains("क्रोम")) return "com.android.chrome";
+        if (name.contains("maps") || name.contains("मैप")) return "com.google.android.apps.maps";
+        if (name.contains("gmail")) return "com.google.android.gm";
+        if (name.contains("settings") || name.contains("सेटिंग")) return "com.android.settings";
+        return null;
+    }
+
+    private static Intent findLauncherApp(Context context, String wanted) {
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<android.content.pm.ResolveInfo> apps =
+            context.getPackageManager().queryIntentActivities(query, 0);
+        for (android.content.pm.ResolveInfo info : apps) {
+            CharSequence label = info.loadLabel(context.getPackageManager());
+            if (label != null && (label.toString().toLowerCase(Locale.ROOT).contains(wanted)
+                || wanted.contains(label.toString().toLowerCase(Locale.ROOT)))) {
+                return context.getPackageManager().getLaunchIntentForPackage(
+                    info.activityInfo.packageName);
+            }
+        }
+        return null;
+    }
+}
