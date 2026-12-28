@@ -83,10 +83,20 @@ async def chat(req: ChatRequest, request: Request):
         if not model:
             return {"reply": "Ollama model सेट नहीं है। Backend में OLLAMA_MODEL भरें।",
                     "provider": "ollama", "paid_usage": False}
-        messages = [
+        user_id = getattr(request.state, "user_id", None)
+        saved_context = _memory_context(user_id)
+        system_prompt = (
+            "You are JARVIS ULTRA AI. Reply helpfully and clearly. Use Hindi when the user writes Hindi; "
+            "otherwise follow the user's language. Use the supplied conversation history and saved notes "
+            "as context. Never claim to have performed actions you did not perform."
+        )
+        if saved_context:
+            system_prompt += "\\n\\n" + saved_context
+        messages = [{"role": "system", "content": system_prompt}]
+        messages.extend(
             {"role": turn.role, "content": turn.content}
             for turn in req.history[-16:]
-        ]
+        )
         messages.append({"role": "user", "content": req.message})
         payload = {"model": model, "messages": messages, "stream": False}
         try:
