@@ -4,8 +4,10 @@ from pathlib import Path
 import json
 import os
 import tempfile
+import threading
 
 router = APIRouter(tags=["memory"])
+DB_LOCK = threading.RLock()
 DB = Path(__file__).resolve().parents[2] / "data" / "memory.json"
 DB.parent.mkdir(parents=True, exist_ok=True)
 
