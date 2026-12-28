@@ -99,6 +99,21 @@ class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
             result = await chat(ChatRequest(message="Hello"), self.fake_request())
         self.assertEqual(result["billing"], "not_called")
 
+    async def test_ollama_receives_only_authenticated_users_saved_memory(self):
+        FakeAsyncClient.response_data = {"message": {"content": "Memory context used"}}
+        env = {"AI_PROVIDER": "ollama", "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+               "OLLAMA_MODEL": "test-model"}
+        saved = {"test-user": [{"text": "My saved preference", "category": "preference"}],
+                 "another-user": [{"text": "Private other user note", "category": "private"}]}
+        with patch.dict("os.environ", env, clear=True):
+            with patch("app.routers.chat.load_saved_memory", return_value=saved):
+                with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
+                    await chat(ChatRequest(message="What do you remember?"), self.fake_request())
+        system_message = FakeAsyncClient.last_payload["messages"][0]
+        self.assertEqual(system_message["role"], "system")
+        self.assertIn("My saved preference", system_message["content"])
+        self.assertNotIn("Private other user note", system_message["content"])
+
 
 class ApiSecurityTests(unittest.TestCase):
     def setUp(self):
