@@ -19,6 +19,16 @@ Backend में Gemini Developer API का adapter मौजूद है। 
 
 Official setup: Google AI Studio docs में API key और billing upgrade का विवरण उपलब्ध है। कोई API key इस repository में commit नहीं की गई है।
 
+## Render Free Preview Deployment (वैकल्पिक)
+Repository में `render.yaml` और `backend/Dockerfile` जोड़े गए हैं ताकि Render पर Free web service का preview बनाया जा सके। अभी कोई service deploy नहीं हुई है और कोई account/payment method/API key configure नहीं की गई है।
+
+- Render Dashboard में GitHub repository से **Blueprint** deploy चुनकर `render.yaml` इस्तेमाल किया जा सकता है।
+- Blueprint के secret prompts में `JARVIS_DEVICE_TOKENS` का JSON map देना जरूरी है; बिना valid device token के production API access नहीं मिलेगा।
+- `GEMINI_API_KEY` खाली छोड़ा जा सकता है; `AI_PROVIDER=disabled` ही रहेगा, जब तक owner स्वयं eligible Free-tier key सेट करके provider बदलने का निर्णय न ले।
+- Android app के **सर्वर** बटन में बाद में Render का HTTPS service URL और वही device token डालना होगा।
+
+**Free plan की सीमाएँ:** Render Free web service 15 मिनट बिना traffic के बाद sleep करती है; अगली request पर लगभग एक मिनट का cold start हो सकता है। Free service का local filesystem ephemeral है और sleep/restart/redeploy पर files मिट सकती हैं। इसलिए backend JSON memory/reminders को अभी स्थायी/महत्वपूर्ण data के लिए इस्तेमाल न करें। Free services production workload के लिए नहीं हैं। Included usage limits पार होने पर payment method न होने पर service/build suspend हो सकती है; payment method जोड़ने या paid plan चुनने की जरूरत नहीं है। कोई paid upgrade न करें।
+
 ## Free local AI (Ollama)
 Paid API key की जरूरत नहीं है। Ollama को उसी private server या backend network पर चलाना होगा जहाँ FastAPI backend पहुँच सके। पर्याप्त RAM/CPU/GPU और hosting की जरूरत होगी। आपके पास अलग computer न होने पर यह विकल्प अभी practical नहीं है।
 
