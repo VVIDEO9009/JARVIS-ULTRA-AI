@@ -437,18 +437,20 @@ public class MainActivity extends Activity {
 
     private void rememberConversation(String question, String answer) {
         try {
-            JSONObject userTurn = new JSONObject();
-            userTurn.put("role", "user");
-            userTurn.put("content", question);
-            conversationContext.add(userTurn);
+            synchronized (conversationContext) {
+                JSONObject userTurn = new JSONObject();
+                userTurn.put("role", "user");
+                userTurn.put("content", question.length() > 8000 ? question.substring(0, 8000) : question);
+                conversationContext.add(userTurn);
 
-            JSONObject assistantTurn = new JSONObject();
-            assistantTurn.put("role", "assistant");
-            assistantTurn.put("content", answer);
-            conversationContext.add(assistantTurn);
+                JSONObject assistantTurn = new JSONObject();
+                assistantTurn.put("role", "assistant");
+                assistantTurn.put("content", answer.length() > 8000 ? answer.substring(0, 8000) : answer);
+                conversationContext.add(assistantTurn);
 
-            while (conversationContext.size() > 16) {
-                conversationContext.remove(0);
+                while (conversationContext.size() > 16) {
+                    conversationContext.remove(0);
+                }
             }
         } catch (Exception ignored) {
             // Conversation context is optional; a JSON error must not block chat replies.
