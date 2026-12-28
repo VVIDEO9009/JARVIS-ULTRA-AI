@@ -1,6 +1,6 @@
 package com.jarvis.ultra;
 
-import android.app.Activity;
+import android.app.Activity;\nimport android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -73,6 +73,41 @@ public class SecurityCenterActivity extends Activity {
         boolean deviceSecure = keyguard != null && keyguard.isDeviceSecure();
         content.addView(label((deviceSecure ? "✅" : "⚠️") + " फोन स्क्रीन लॉक: "
             + (deviceSecure ? "PIN/Pattern/Password सेट है" : "फोन पर सुरक्षित लॉक सेट नहीं दिख रहा"), 16));
+
+        boolean appLock = getSharedPreferences("jarvis_local", MODE_PRIVATE)
+            .getBoolean("app_lock_enabled", false);
+        content.addView(label((appLock ? "🔒" : "🔓") + " JARVIS App Lock: "
+            + (appLock ? "चालू है" : "बंद है"), 16));
+        if (appLock) {
+            addButton("JARVIS App Lock बंद करें", () -> new AlertDialog.Builder(this)
+                .setTitle("App Lock बंद करें?")
+                .setMessage("इसके बाद JARVIS खोलने पर फोन PIN या biometric नहीं माँगा जाएगा।")
+                .setNegativeButton("रहने दें", null)
+                .setPositiveButton("बंद करें", (dialog, which) -> {
+                    getSharedPreferences("jarvis_local", MODE_PRIVATE).edit()
+                        .putBoolean("app_lock_enabled", false).apply();
+                    recreate();
+                }).show());
+        } else {
+            addButton("JARVIS App Lock चालू करें", () -> {
+                KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                if (km == null || !km.isDeviceSecure()) {
+                    new AlertDialog.Builder(this)
+                        .setTitle("पहले फोन लॉक सेट करें")
+                        .setMessage("Android Settings में PIN, Pattern या Password सेट करें। उसके बाद App Lock चालू करें।")
+                        .setPositiveButton("Settings खोलें", (dialog, which) ->
+                            startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)))
+                        .setNegativeButton("रद्द", null).show();
+                    return;
+                }
+                getSharedPreferences("jarvis_local", MODE_PRIVATE).edit()
+                    .putBoolean("app_lock_enabled", true).apply();
+                new AlertDialog.Builder(this)
+                    .setTitle("App Lock चालू हो गया")
+                    .setMessage("अगली बार JARVIS खोलने पर उपलब्ध biometric या फोन का PIN/Pattern/Password माँगा जाएगा।")
+                    .setPositiveButton("ठीक है", (dialog, which) -> recreate()).show();
+            });
+        }
 
         boolean mic = hasPermission(Manifest.permission.RECORD_AUDIO);
         content.addView(label((mic ? "✅" : "⚠️") + " Microphone अनुमति: "
