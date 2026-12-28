@@ -2,9 +2,11 @@ import os
 import re
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 from typing import Literal
+
+from app.routers.memory import load as load_saved_memory
 
 router = APIRouter(tags=["chat"])
 
