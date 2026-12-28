@@ -31,7 +31,7 @@ public class FeatureActivity extends Activity {
     private static final String API_KEY_ALIAS = "JARVIS_Backend_Api_Key";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LinearLayout content;
-    private EditText query, goal, reminder, reminderDue, memory, imageQuestion;
+    private EditText query, goal, reminder, reminderDue, memory, imageQuestion, videoQuestion;
     private TextView status;
     private String pendingType = "document";
 
@@ -97,8 +97,10 @@ public class FeatureActivity extends Activity {
         imageQuestion = field("फोटो के बारे में क्या जानना है? (खाली छोड़ें तो पूरा विश्लेषण)");
         content.addView(imageQuestion);
         content.addView(button("फोटो का AI विश्लेषण करें", () -> pick(PICK_IMAGE, "image")));
-        content.addView(text("🎬 वीडियो अपलोड (विश्लेषण pipeline बाकी)", 18));
-        content.addView(button("वीडियो चुनें", () -> pick(PICK_VIDEO, "video")));
+        content.addView(text("🎬 Real Video AI Analysis (MP4 / MOV / WebM, max 20 MB)", 18));
+        videoQuestion = field("वीडियो में क्या जानना है? (खाली छोड़ें तो पूरा विश्लेषण)");
+        content.addView(videoQuestion);
+        content.addView(button("वीडियो का AI विश्लेषण करें", () -> pick(PICK_VIDEO, "video")));
 
         status = text("तैयार। कोई paid AI सेवा अपने-आप चालू नहीं होगी।", 14);
         status.setBackgroundColor(Color.rgb(16,42,65));
@@ -130,7 +132,7 @@ public class FeatureActivity extends Activity {
         Uri uri = data.getData();
         String endpoint = request == PICK_IMAGE ? "/api/vision/analyze"
             : request == PICK_VIDEO ? "/api/video/inspect" : "/api/documents/inspect";
-        upload(endpoint, uri, request == PICK_IMAGE ? "image" : request == PICK_VIDEO ? "video" : "document", request == PICK_IMAGE && imageQuestion != null ? imageQuestion.getText().toString().trim() : "");
+        upload(endpoint, uri, request == PICK_IMAGE ? "image" : request == PICK_VIDEO ? "video" : "document", request == PICK_IMAGE && imageQuestion != null ? imageQuestion.getText().toString().trim() : request == PICK_VIDEO && videoQuestion != null ? videoQuestion.getText().toString().trim() : "");
     }
 
     private void setStatus(String value) {
@@ -268,11 +270,11 @@ public class FeatureActivity extends Activity {
                 String base = serverUrl(), key = storedApiKey();
                 if (base.isEmpty() || key.isEmpty()) throw new IllegalStateException("Server URL/Device Token missing");
                 c = (HttpURLConnection) new URL(base + path).openConnection();
-                c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(90000);
+                c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(kind.equals("video") ? 180000 : 90000);
                 c.setDoOutput(true); c.setRequestProperty("X-Jarvis-Key", key);
                 c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
                 try (OutputStream out = c.getOutputStream(); InputStream in = getContentResolver().openInputStream(uri)) {
-                    if (kind.equals("image") && !prompt.isEmpty()) {
+                    if ((kind.equals("image") || kind.equals("video")) && !prompt.isEmpty()) {
                         String promptPart = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" + prompt + "\r\n";
                         out.write(promptPart.getBytes(StandardCharsets.UTF_8));
                     }
@@ -282,7 +284,7 @@ public class FeatureActivity extends Activity {
                     byte[] buffer = new byte[8192]; int n; long total = 0;
                     while ((n = in.read(buffer)) != -1) {
                         total += n;
-                        long max = kind.equals("document") ? 15L*1024*1024 : kind.equals("image") ? 12L*1024*1024 : 30L*1024*1024;
+                        long max = kind.equals("document") ? 15L*1024*1024 : kind.equals("image") ? 12L*1024*1024 : 20L*1024*1024;
                         if (total > max) throw new IOException("फाइल निर्धारित आकार सीमा से बड़ी है।");
                         out.write(buffer, 0, n);
                     }
