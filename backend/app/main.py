@@ -230,6 +230,12 @@ app.include_router(reminders.router, prefix="/api")
 app.include_router(orchestrator.router, prefix="/api")
 
 
+@app.get("/healthz")
+def deployment_health():
+    # Public, minimal platform probe; no application data is exposed.
+    return {"ok": True}
+
+
 @app.get("/")
 def root():
     return {
