@@ -33,7 +33,7 @@ Default `AI_PROVIDER=disabled` ही रखें जब तक local model त
 - Paid AI default रूप से disabled है। कोई paid provider या billing अपने-आप enable नहीं होती।
 
 ## अभी उपलब्ध नहीं
-यह अभी ChatGPT-जैसा पूर्ण AI नहीं है। Production-grade identity lifecycle, encrypted database, robust distributed rate limiting, deployment hardening, Android local-data encryption, device enrollment/revocation UI, Android notifications/calendar, image/video model integration और वास्तविक phone automation अगले milestones हैं। Local Ollama adapter जोड़ने से अपने-आप hosted AI चालू नहीं होता।
+यह अभी ChatGPT-जैसा पूर्ण AI नहीं है। Production-grade identity lifecycle, encrypted database, robust distributed rate limiting, deployment hardening, Android encrypted local-data migration, device enrollment/revocation UI, Android notifications/calendar, image/video model integration और वास्तविक phone automation अगले milestones हैं। Local Ollama adapter जोड़ने से अपने-आप hosted AI चालू नहीं होता।
 
 ## Build APK
 GitHub Actions में सफल build के बाद `JARVIS-ULTRA-AI-APK` artifact डाउनलोड करें।
