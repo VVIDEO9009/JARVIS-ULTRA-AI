@@ -287,8 +287,27 @@ public class MainActivity extends Activity {
         String trainNumber = matcher.group();
         Calendar journeyDate = Calendar.getInstance();
         String lower = query.toLowerCase(Locale.ROOT);
-        if (lower.contains("परसों")) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
-        else if (lower.contains("कल") || lower.contains("yesterday")) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
+        boolean dayAfterTomorrow = lower.contains("आने वाले परसों")
+            || lower.contains("आने वाला परसों") || lower.contains("day after tomorrow");
+        boolean dayBeforeYesterday = lower.contains("बीते परसों")
+            || lower.contains("पिछले परसों") || lower.contains("day before yesterday");
+        boolean tomorrow = lower.contains("tomorrow") || lower.contains("आने वाला कल")
+            || lower.contains("आने वाले कल") || lower.contains("कल जाना")
+            || lower.contains("कल की यात्रा");
+        boolean yesterday = lower.contains("yesterday") || lower.contains("बीते कल")
+            || lower.contains("पिछले कल") || lower.contains("कल गया");
+        if (lower.contains("परसों") && !dayAfterTomorrow && !dayBeforeYesterday) {
+            showReply("‘परसों’ से आपका मतलब आने वाला परसों है या बीता हुआ परसों? कृपया यात्रा की तारीख साफ बताइए।", query);
+            return;
+        }
+        if (lower.contains("कल") && !tomorrow && !yesterday) {
+            showReply("‘कल’ से आपका मतलब आने वाला कल है या बीता हुआ कल? ट्रेन की यात्रा की तारीख स्पष्ट बताइए।", query);
+            return;
+        }
+        if (dayAfterTomorrow) journeyDate.add(Calendar.DAY_OF_YEAR, 2);
+        else if (dayBeforeYesterday) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
+        else if (tomorrow) journeyDate.add(Calendar.DAY_OF_YEAR, 1);
+        else if (yesterday) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
         String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(journeyDate.getTime());
         addMessage("SYSTEM", "ट्रेन " + trainNumber + " का ताज़ा रनिंग स्टेटस प्राप्त किया जा रहा है…");
 
