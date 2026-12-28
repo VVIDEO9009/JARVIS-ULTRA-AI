@@ -110,12 +110,10 @@ public class JarvisAccessibilityService extends AccessibilityService {
             // Block sensitive input types even when the app hides or omits its field hint.
             int inputType = focused.getInputType();
             int variation = inputType & InputType.TYPE_MASK_VARIATION;
-            int inputClass = inputType & InputType.TYPE_MASK_CLASS;
             if (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
                     || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                     || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-                    || variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                    || (inputClass == InputType.TYPE_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)) {
+                    || variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
                 return false;
             }
             CharSequence hint = android.os.Build.VERSION.SDK_INT >= 26 ? focused.getHintText() : null;
