@@ -43,12 +43,14 @@ public class MainActivity extends Activity {
     private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
 
     private static final int APP_LOCK_REQUEST = 73;
+    private boolean appLockInProgress = false;
+    private boolean hasAuthenticatedForSession = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("jarvis_local", MODE_PRIVATE);
         if (prefs.getBoolean("app_lock_enabled", false)) {
-            startActivityForResult(new Intent(this, AppLockActivity.class), APP_LOCK_REQUEST);
+            launchAppLock();
             return;
         }
         initializeMainUi();
@@ -635,9 +637,21 @@ public class MainActivity extends Activity {
         handleWakeIntent(intent);
     }
 
+    private void launchAppLock() {
+        if (appLockInProgress || isFinishing()) return;
+        appLockInProgress = true;
+        startActivityForResult(new Intent(this, AppLockActivity.class), APP_LOCK_REQUEST);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         updateWakeButton();
+        // Re-authenticate whenever the main activity returns to the foreground.
+        // This also covers returning from child screens and device/app backgrounding.
+        if (prefs != null && prefs.getBoolean("app_lock_enabled", false)
+                && hasAuthenticatedForSession && !appLockInProgress && !isFinishing()) {
+            launchAppLock();
+        }
     }
 
     private void resumeWakeAfterCommand() {
@@ -651,8 +665,13 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == APP_LOCK_REQUEST) {
-            if (result == RESULT_OK) initializeMainUi();
-            else finish();
+            appLockInProgress = false;
+            if (result == RESULT_OK) {
+                hasAuthenticatedForSession = true;
+                initializeMainUi();
+            } else {
+                finish();
+            }
             return;
         }
         if (request == SPEECH_REQUEST) {
