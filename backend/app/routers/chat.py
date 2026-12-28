@@ -13,7 +13,8 @@ router = APIRouter(tags=["chat"])
 
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
+    # Match the Android chat input/context limit to avoid rejecting valid long turns.
+    content: str = Field(min_length=1, max_length=8000)
 
 
 class ChatRequest(BaseModel):
