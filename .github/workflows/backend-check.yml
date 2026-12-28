@@ -33,7 +33,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Compile Python modules
-        run: python -m compileall -q app
+        run: python -m compileall -q app tests
       - name: Import app and verify API routes
         run: |
           python - <<'PY'
@@ -55,3 +55,5 @@ jobs:
           assert not missing, f"Missing API routes: {missing}"
           print(f"Backend import OK; verified {len(required)} required routes.")
           PY
+      - name: Test safe and local chat modes
+        run: python -m unittest discover -s tests -v

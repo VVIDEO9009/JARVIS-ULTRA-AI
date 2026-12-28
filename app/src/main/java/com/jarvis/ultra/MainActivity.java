@@ -19,6 +19,14 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 public class MainActivity extends Activity {
     private LinearLayout feed;
@@ -130,6 +138,8 @@ public class MainActivity extends Activity {
         connection.setReadTimeout(15000);
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        String apiKey = getStoredApiKey().trim();
+        if (!apiKey.isEmpty()) connection.setRequestProperty("X-Jarvis-Key", apiKey);
         JSONObject payload = new JSONObject();
         payload.put("message", message);
         payload.put("user_id", "local-user");
@@ -154,29 +164,117 @@ public class MainActivity extends Activity {
     }
 
     private void configureServer() {
-        EditText field = new EditText(this);
-        field.setSingleLine(true);
-        field.setHint("https://your-backend.example");
-        field.setText(prefs.getString("backend_url", ""));
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(24, 8, 24, 0);
+
+        EditText urlField = new EditText(this);
+        urlField.setSingleLine(true);
+        urlField.setHint("https://your-backend.example");
+        urlField.setText(prefs.getString("backend_url", ""));
+        fields.addView(urlField);
+
+        EditText keyField = new EditText(this);
+        keyField.setSingleLine(true);
+        keyField.setHint("JARVIS API key (server secret)");
+        keyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyField.setText(getStoredApiKey());
+        fields.addView(keyField);
+
         new android.app.AlertDialog.Builder(this)
-            .setTitle("JARVIS Backend URL")
-            .setMessage("अपना HTTPS backend address डालें। कोई API key यहाँ न डालें।")
-            .setView(field)
+            .setTitle("JARVIS सुरक्षित Backend")
+            .setMessage("HTTPS backend URL और अपने निजी server की API key डालें। Key फोन में स्थानीय रूप से रखी जाएगी; इसे किसी के साथ साझा न करें।")
+            .setView(fields)
             .setPositiveButton("सहेजें", (dialog, which) -> {
-                String value = field.getText().toString().trim().replaceAll("/+$", "");
+                String value = urlField.getText().toString().trim().replaceAll("/+$", "");
+                String key = keyField.getText().toString().trim();
                 if (!value.isEmpty() && !value.startsWith("https://")) {
                     addMessage("SYSTEM", "सुरक्षा के लिए केवल HTTPS server URL स्वीकार है।");
                     return;
                 }
+                if (!value.isEmpty() && key.isEmpty()) {
+                    addMessage("SYSTEM", "सुरक्षित Backend के लिए API key भी भरें।");
+                    return;
+                }
+                if (!storeApiKey(key)) {
+                    addMessage("SYSTEM", "API key को Android Keystore में सुरक्षित नहीं रख पाए। सेटिंग सहेजी नहीं गई।");
+                    return;
+                }
                 prefs.edit().putString("backend_url", value).apply();
-                addMessage("SYSTEM", value.isEmpty() ? "Backend URL हटाया गया।" : "Backend URL फोन में सहेजा गया।");
+                addMessage("SYSTEM", value.isEmpty()
+                    ? "Backend URL और API key हटाई गई।"
+                    : "HTTPS Backend URL और encrypted API key फोन में सहेजी गई।");
             })
             .setNeutralButton("हटाएँ", (dialog, which) -> {
                 prefs.edit().remove("backend_url").apply();
-                addMessage("SYSTEM", "Backend URL हटाया गया।");
+                storeApiKey("");
+                addMessage("SYSTEM", "Backend URL और API key हटाई गई।");
             })
             .setNegativeButton("रद्द करें", null)
             .show();
+    }
+
+    private static final String API_KEY_ALIAS = "JARVIS_Backend_Api_Key";
+
+    private boolean storeApiKey(String value) {
+        try {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (value.isEmpty()) {
+                prefs.edit().remove("backend_api_key_enc").remove("backend_api_key").apply();
+                if (keyStore.containsAlias(API_KEY_ALIAS)) keyStore.deleteEntry(API_KEY_ALIAS);
+                return true;
+            }
+            if (!keyStore.containsAlias(API_KEY_ALIAS)) {
+                KeyGenerator generator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                generator.init(new KeyGenParameterSpec.Builder(
+                    API_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build());
+                generator.generateKey();
+            }
+            SecretKey secretKey = (SecretKey) keyStore.getKey(API_KEY_ALIAS, null);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey);
+            byte[] iv = cipher.getIV();
+            byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            byte[] packed = new byte[1 + iv.length + encrypted.length];
+            packed[0] = (byte) iv.length;
+            System.arraycopy(iv, 0, packed, 1, iv.length);
+            System.arraycopy(encrypted, 0, packed, 1 + iv.length, encrypted.length);
+            prefs.edit().putString(
+                "backend_api_key_enc", Base64.encodeToString(packed, Base64.NO_WRAP))
+                .remove("backend_api_key").apply();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String getStoredApiKey() {
+        try {
+            String encoded = prefs.getString("backend_api_key_enc", "");
+            if (encoded.isEmpty()) return "";
+            byte[] packed = Base64.decode(encoded, Base64.NO_WRAP);
+            int ivLength = packed[0] & 0xff;
+            if (ivLength <= 0 || packed.length <= 1 + ivLength) return "";
+            byte[] iv = Arrays.copyOfRange(packed, 1, 1 + ivLength);
+            byte[] encrypted = Arrays.copyOfRange(packed, 1 + ivLength, packed.length);
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            SecretKey secretKey = (SecretKey) keyStore.getKey(API_KEY_ALIAS, null);
+            if (secretKey == null) return "";
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private String respond(String q) {
