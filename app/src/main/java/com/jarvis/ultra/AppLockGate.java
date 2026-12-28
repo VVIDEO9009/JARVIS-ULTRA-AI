@@ -26,13 +26,21 @@ final class AppLockGate {
         authenticated = false;
     }
 
+    static boolean isSessionAuthenticated() {
+        return authenticated;
+    }
+
     static void enforce(FragmentActivity activity) {
         if (!isEnabled(activity) || authenticated || activity.isFinishing()) return;
         if (promptShowing) return;
         promptShowing = true;
         showPrompt(activity, "JARVIS अनलॉक करें",
             "फोन के PIN/Pattern/Password या उपलब्ध biometric से पुष्टि करें।",
-            true, () -> {}, error -> activity.runOnUiThread(activity::finish));
+            true, () -> {
+                if (activity instanceof MainActivity) {
+                    ((MainActivity) activity).onAppLockAuthenticated();
+                }
+            }, error -> activity.runOnUiThread(activity::finish));
     }
 
     static void enableWithAuthentication(FragmentActivity activity,
@@ -70,6 +78,7 @@ final class AppLockGate {
 
     private static void showPrompt(FragmentActivity activity, String title, String subtitle,
             boolean lockGate, Runnable onSuccess, Consumer<String> onError) {
+        promptShowing = true;
         if (activity.isFinishing()) {
             promptShowing = false;
             return;
