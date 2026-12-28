@@ -130,6 +130,8 @@ public class MainActivity extends Activity {
         connection.setReadTimeout(15000);
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        String apiKey = prefs.getString("backend_api_key", "").trim();
+        if (!apiKey.isEmpty()) connection.setRequestProperty("X-Jarvis-Key", apiKey);
         JSONObject payload = new JSONObject();
         payload.put("message", message);
         payload.put("user_id", "local-user");
@@ -154,26 +156,50 @@ public class MainActivity extends Activity {
     }
 
     private void configureServer() {
-        EditText field = new EditText(this);
-        field.setSingleLine(true);
-        field.setHint("https://your-backend.example");
-        field.setText(prefs.getString("backend_url", ""));
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(24, 8, 24, 0);
+
+        EditText urlField = new EditText(this);
+        urlField.setSingleLine(true);
+        urlField.setHint("https://your-backend.example");
+        urlField.setText(prefs.getString("backend_url", ""));
+        fields.addView(urlField);
+
+        EditText keyField = new EditText(this);
+        keyField.setSingleLine(true);
+        keyField.setHint("JARVIS API key (server secret)");
+        keyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyField.setText(prefs.getString("backend_api_key", ""));
+        fields.addView(keyField);
+
         new android.app.AlertDialog.Builder(this)
-            .setTitle("JARVIS Backend URL")
-            .setMessage("अपना HTTPS backend address डालें। कोई API key यहाँ न डालें।")
-            .setView(field)
+            .setTitle("JARVIS सुरक्षित Backend")
+            .setMessage("HTTPS backend URL और अपने निजी server की API key डालें। Key फोन में स्थानीय रूप से रखी जाएगी; इसे किसी के साथ साझा न करें।")
+            .setView(fields)
             .setPositiveButton("सहेजें", (dialog, which) -> {
-                String value = field.getText().toString().trim().replaceAll("/+$", "");
+                String value = urlField.getText().toString().trim().replaceAll("/+$", "");
+                String key = keyField.getText().toString().trim();
                 if (!value.isEmpty() && !value.startsWith("https://")) {
                     addMessage("SYSTEM", "सुरक्षा के लिए केवल HTTPS server URL स्वीकार है।");
                     return;
                 }
-                prefs.edit().putString("backend_url", value).apply();
-                addMessage("SYSTEM", value.isEmpty() ? "Backend URL हटाया गया।" : "Backend URL फोन में सहेजा गया।");
+                if (!value.isEmpty() && key.isEmpty()) {
+                    addMessage("SYSTEM", "सुरक्षित Backend के लिए API key भी भरें।");
+                    return;
+                }
+                prefs.edit()
+                    .putString("backend_url", value)
+                    .putString("backend_api_key", key)
+                    .apply();
+                addMessage("SYSTEM", value.isEmpty()
+                    ? "Backend URL और API key हटाई गई।"
+                    : "HTTPS Backend URL और API key फोन में सहेजी गई।");
             })
             .setNeutralButton("हटाएँ", (dialog, which) -> {
-                prefs.edit().remove("backend_url").apply();
-                addMessage("SYSTEM", "Backend URL हटाया गया।");
+                prefs.edit().remove("backend_url").remove("backend_api_key").apply();
+                addMessage("SYSTEM", "Backend URL और API key हटाई गई।");
             })
             .setNegativeButton("रद्द करें", null)
             .show();
