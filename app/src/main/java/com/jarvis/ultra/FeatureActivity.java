@@ -31,7 +31,7 @@ public class FeatureActivity extends Activity {
     private static final String API_KEY_ALIAS = "JARVIS_Backend_Api_Key";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LinearLayout content;
-    private EditText query, goal, reminder, memory;
+    private EditText query, goal, reminder, reminderDue, memory;
     private TextView status;
     private String pendingType = "document";
 
@@ -69,19 +69,21 @@ public class FeatureActivity extends Activity {
         title.setGravity(Gravity.CENTER); content.addView(title);
         content.addView(text("इन टूल्स के लिए Server URL और Device Token पहले सेव होना चाहिए।", 13));
 
-        content.addView(text("🌐 इंटरनेट खोज", 18));
+        content.addView(text("🌐 वेब खोज (Instant Answer)", 18));
         query = field("क्या खोजना है?");
         content.addView(query);
         content.addView(button("खोजें", () -> postText("/api/search", "query", query.getText().toString())));
 
-        content.addView(text("🧠 AI Agent Planner", 18));
+        content.addView(text("🧠 सुरक्षित Agent योजना (ड्राफ्ट)", 18));
         goal = field("अपना लक्ष्य लिखें...");
         content.addView(goal);
         content.addView(button("योजना बनाएँ", () -> postText("/api/agents/plan", "goal", goal.getText().toString())));
 
-        content.addView(text("⏰ Reminder", 18));
-        reminder = field("रिमाइंडर और तारीख/समय लिखें...");
+        content.addView(text("⏰ Reminder (अभी सेव होगा, notification schedule नहीं)", 18));
+        reminder = field("रिमाइंडर का नाम / काम");
+        reminderDue = field("कब याद दिलाना है? तारीख और समय लिखें");
         content.addView(reminder);
+        content.addView(reminderDue);
         content.addView(button("रिमाइंडर सेव करें", () -> saveReminder()));
 
         content.addView(text("💾 Long-term Memory", 18));
@@ -89,11 +91,11 @@ public class FeatureActivity extends Activity {
         content.addView(memory);
         content.addView(button("याद रखें", () -> saveMemory()));
 
-        content.addView(text("📄 दस्तावेज़ समझें", 18));
+        content.addView(text("📄 दस्तावेज़ से टेक्स्ट निकालें", 18));
         content.addView(button("PDF / Word / Excel / TXT चुनें", () -> pick(PICK_DOCUMENT, "document")));
-        content.addView(text("🖼 फोटो समझें", 18));
+        content.addView(text("🖼 फोटो अपलोड (AI विश्लेषण provider आने पर)", 18));
         content.addView(button("फोटो चुनें", () -> pick(PICK_IMAGE, "image")));
-        content.addView(text("🎬 वीडियो जाँचें", 18));
+        content.addView(text("🎬 वीडियो अपलोड (विश्लेषण pipeline बाकी)", 18));
         content.addView(button("वीडियो चुनें", () -> pick(PICK_VIDEO, "video")));
 
         status = text("तैयार। कोई paid AI सेवा अपने-आप चालू नहीं होगी।", 14);
@@ -171,12 +173,13 @@ public class FeatureActivity extends Activity {
 
     private void saveReminder() {
         String value = reminder.getText().toString().trim();
-        if (value.isEmpty()) { setStatus("पहले रिमाइंडर लिखें।"); return; }
+        String due = reminderDue.getText().toString().trim();
+        if (value.isEmpty() || due.isEmpty()) { setStatus("रिमाइंडर और तारीख/समय दोनों लिखें।"); return; }
         executor.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("title", value);
-                body.put("due_at", "उपयोगकर्ता द्वारा दिया गया समय");
+                body.put("due_at", due);
                 setStatus(pretty(request("/api/reminders", body)));
             } catch (Exception e) { setStatus("रिमाइंडर सेव नहीं हुआ: " + e.getClass().getSimpleName()); }
         });
@@ -235,6 +238,8 @@ public class FeatureActivity extends Activity {
             if (o.has("message")) b.append("\n").append(o.optString("message"));
             if (o.has("plan")) b.append("\nयोजना: ").append(o.optJSONArray("plan"));
             if (o.has("saved")) b.append("\nसफलतापूर्वक सेव हुआ।");
+            if (o.has("note")) b.append("\n").append(o.optString("note"));
+            if (o.has("reminder")) b.append("\nस्थिति: ").append(o.optJSONObject("reminder").optString("status"));
             if (b.length() == 0) b.append(o.toString(2));
             return b.toString();
         } catch (Exception e) { return raw; }
