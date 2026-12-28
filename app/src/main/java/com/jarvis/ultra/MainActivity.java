@@ -141,12 +141,12 @@ public class MainActivity extends Activity {
             || lower.contains("running") || lower.contains("रनिंग")
             || lower.contains("स्टेटस") || lower.contains("स्थिति");
         if (!asksStatus) return false;
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
         return matcher.find();
     }
 
     private void fetchTrainStatus(String query) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
         if (!matcher.find()) return;
         String trainNumber = matcher.group();
         Calendar journeyDate = Calendar.getInstance();
