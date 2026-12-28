@@ -8,6 +8,10 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.widget.*;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.JavascriptInterface;
+import android.view.ViewGroup;
 import org.json.JSONObject;
 import java.util.*;
 import java.text.SimpleDateFormat;
@@ -136,30 +140,105 @@ public class MainActivity extends Activity {
     }
 
 
-    // Open official NTES after recognizing a train-status voice request.
-    // Do not call unofficial APIs from native Java or spoof browser headers.
+    // Use WebView's real browser request context for Loko's permitted mobile-app API.
+    // Never spoof a browser Origin/User-Agent from native Java networking.
     private boolean isTrainStatusQuery(String query) {
         String lower = query.toLowerCase(Locale.ROOT);
         boolean asksStatus = lower.contains("train") || lower.contains("ट्रेन")
             || lower.contains("running") || lower.contains("रनिंग")
             || lower.contains("स्टेटस") || lower.contains("स्थिति");
         if (!asksStatus) return false;
-        return java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query).find();
+        return java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query).find();
     }
 
     private void fetchTrainStatus(String query) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
         if (!matcher.find()) return;
         String trainNumber = matcher.group();
-        String message = "ट्रेन " + trainNumber + " की आधिकारिक लाइव स्थिति देखने के लिए NTES खोला जा रहा है। "
-            + "NTES में Spot Your Train चुनकर ट्रेन नंबर भरें। JARVIS अभी NTES का डेटा अपने आप नहीं पढ़ता।";
-        showReply(message, query);
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW,
-                android.net.Uri.parse("https://enquiry.indianrail.gov.in/mntes/"));
-            startActivity(intent);
-        } catch (Exception e) {
-            addMessage("SYSTEM", "NTES वेबसाइट नहीं खुल सकी। कृपया ब्राउज़र में enquiry.indianrail.gov.in/mntes/ खोलें।");
+        Calendar journeyDate = Calendar.getInstance();
+        String lower = query.toLowerCase(Locale.ROOT);
+        if (lower.contains("परसों")) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
+        else if (lower.contains("कल") || lower.contains("yesterday")) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
+        String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(journeyDate.getTime());
+        addMessage("SYSTEM", "ट्रेन " + trainNumber + " का ताज़ा रनिंग स्टेटस प्राप्त किया जा रहा है…");
+        WebView webView = new WebView(this);
+        webView.getSettings().setJavaScriptEnabled(true);
+        webView.setWebViewClient(new WebViewClient());
+        webView.addJavascriptInterface(new TrainStatusBridge(webView, trainNumber, query), "JarvisBridge");
+        addContentView(webView, new ViewGroup.LayoutParams(1, 1));
+        String html = "<!doctype html><html><body><script>"
+            + "fetch('https://lokox.devh.in/api/v1/train/live/status',{method:'POST',"
+            + "headers:{'Content-Type':'application/json'},"
+            + "body:JSON.stringify({train_number:" + JSONObject.quote(trainNumber)
+            + ",date:" + JSONObject.quote(date) + "})})"
+            + ".then(async r=>{const t=await r.text();JarvisBridge.onResult(JSON.stringify({http:r.status,body:t}));})"
+            + ".catch(e=>JarvisBridge.onResult(JSON.stringify({error:String(e)})));"
+            + "</script></body></html>";
+        webView.loadDataWithBaseURL("https://appassets.androidplatform.net/", html,
+            "text/html", "UTF-8", null);
+    }
+
+    private final class TrainStatusBridge {
+        private final WebView webView;
+        private final String trainNumber;
+        private final String question;
+        TrainStatusBridge(WebView view, String number, String q) {
+            webView = view; trainNumber = number; question = q;
+        }
+        @JavascriptInterface public void onResult(String raw) {
+            runOnUiThread(() -> {
+                String reply;
+                try {
+                    JSONObject envelope = new JSONObject(raw);
+                    if (envelope.has("error")) throw new IllegalStateException(envelope.optString("error"));
+                    int http = envelope.optInt("http", 0);
+                    if (http < 200 || http >= 300) throw new IllegalStateException("API HTTP " + http);
+                    JSONObject data = new JSONObject(envelope.optString("body", "{}"));
+                    if (data.has("error") || data.has("detail"))
+                        throw new IllegalStateException(data.optString("error", data.optString("detail", "डेटा उपलब्ध नहीं")));
+                    String name = data.optString("train_name", "ट्रेन " + trainNumber);
+                    String status = data.optString("running_status", "unknown");
+                    String current = data.optString("curStn", "जानकारी उपलब्ध नहीं");
+                    int delay = data.optInt("delay", 0);
+                    StringBuilder out = new StringBuilder(name).append(" (").append(trainNumber).append(")। ");
+                    if ("running".equalsIgnoreCase(status)) out.append("ट्रेन चल रही है। ");
+                    else if ("end".equalsIgnoreCase(status)) out.append("ट्रेन अपनी यात्रा पूरी कर चुकी है। ");
+                    else if ("not_started".equalsIgnoreCase(status)) out.append("ट्रेन अभी शुरू नहीं हुई है। ");
+                    else if ("cancelled".equalsIgnoreCase(status)) out.append("ट्रेन रद्द दिखाई गई है। ");
+                    else out.append("स्थिति: ").append(status).append("। ");
+                    out.append("वर्तमान स्टेशन कोड: ").append(current).append("। ");
+                    if (delay > 0) out.append("लगभग ").append(delay).append(" मिनट की देरी। ");
+                    else out.append("दर्ज देरी: ").append(delay).append(" मिनट। ");
+                    String updated = data.optString("lastUpdated", "");
+                    if (!updated.isEmpty()) out.append("अंतिम अपडेट: ").append(updated).append("। ");
+                    org.json.JSONArray stops = data.optJSONArray("days_schedule");
+                    if (stops != null) {
+                        for (int i = 0; i < stops.length(); i++) {
+                            JSONObject stop = stops.optJSONObject(i);
+                            if (stop != null && !stop.optBoolean("departed", false)) {
+                                String next = stop.optString("station_code", "");
+                                if (!next.isEmpty()) out.append("अगला स्टेशन: ").append(next).append("। ");
+                                String eta = stop.optString("actual_arrival_time", "");
+                                if (eta.isEmpty() || "null".equals(eta)) eta = stop.optString("sch_arrival_time", "");
+                                if (!eta.isEmpty() && !"null".equals(eta)) out.append("अनुमानित आगमन: ").append(eta).append("। ");
+                                break;
+                            }
+                        }
+                    }
+                    out.append("Train data by Loko — https://loko.devh.in। ");
+                    out.append("यह स्वतंत्र रेल डेटा है, आधिकारिक रेलवे स्रोत नहीं। ज़रूरी यात्रा जानकारी NTES पर भी जाँचें।");
+                    reply = out.toString();
+                } catch (Exception e) {
+                    reply = "ट्रेन " + trainNumber + " का लाइव डेटा अभी नहीं मिला (" + e.getMessage()
+                        + ")। ट्रेन की शुरुआत की तारीख सही बताकर दोबारा पूछें, या आधिकारिक NTES पर पुष्टि करें।";
+                }
+                showReply(reply, question);
+                try {
+                    if (webView.getParent() instanceof ViewGroup)
+                        ((ViewGroup) webView.getParent()).removeView(webView);
+                    webView.destroy();
+                } catch (Exception ignored) {}
+            });
         }
     }
 
