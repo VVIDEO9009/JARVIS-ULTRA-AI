@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private static final int SPEECH_REQUEST = 71;
     private android.content.SharedPreferences prefs;
+    private Button wakeButton;
+    private static final int WAKE_PERMISSION_REQUEST = 72;
     private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate(Bundle state) {
@@ -44,6 +46,7 @@ public class MainActivity extends Activity {
         addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। सर्वर जोड़ने के लिए ‘सर्वर’ बटन दबाएँ।");
         String old = getSecureValue("history");
         if (!old.isEmpty()) addMessage("SYSTEM", "स्थानीय चैट इतिहास उपलब्ध है।");
+        handleWakeIntent(getIntent());
     }
 
     private TextView label(String s, int size) {
@@ -67,12 +70,15 @@ public class MainActivity extends Activity {
         Button tasks = new Button(this); tasks.setText("काम"); tasks.setOnClickListener(v -> showSaved("tasks"));
         Button server = new Button(this); server.setText("सर्वर"); server.setOnClickListener(v -> configureServer());
         Button tools = new Button(this); tools.setText("टूल्स"); tools.setOnClickListener(v -> startActivity(new Intent(this, FeatureActivity.class)));
+        wakeButton = new Button(this); wakeButton.setText("Wake: OFF"); wakeButton.setOnClickListener(v -> toggleWakeWord());
         actions.addView(voice, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(memory, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(tasks, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(server, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(tools, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(actions);
+        page.addView(wakeButton, new LinearLayout.LayoutParams(-1, -2));
+        updateWakeButton();
         LinearLayout row = new LinearLayout(this);
         input = new EditText(this); input.setSingleLine(false); input.setHint("JARVIS को संदेश लिखें...");
         input.setTextColor(Color.WHITE); input.setHintTextColor(Color.LTGRAY);
@@ -397,11 +403,87 @@ public class MainActivity extends Activity {
             startActivityForResult(i, SPEECH_REQUEST);
         } catch (Exception e) { addMessage("SYSTEM", "इस फोन पर Speech Recognition उपलब्ध नहीं है।"); }
     }
+    private void toggleWakeWord() {
+        if (prefs.getBoolean("wake_enabled", false)) {
+            stopService(new Intent(this, WakeWordService.class).setAction(WakeWordService.ACTION_STOP));
+            prefs.edit().putBoolean("wake_enabled", false).apply();
+            updateWakeButton();
+            addMessage("SYSTEM", "Wake Word बंद कर दिया गया।");
+            return;
+        }
+        ArrayList<String> needed = new ArrayList<>();
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            needed.add(android.Manifest.permission.RECORD_AUDIO);
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            needed.add(android.Manifest.permission.POST_NOTIFICATIONS);
+        if (!needed.isEmpty()) requestPermissions(needed.toArray(new String[0]), WAKE_PERMISSION_REQUEST);
+        else startWakeWordService();
+    }
+
+    private void startWakeWordService() {
+        Intent service = new Intent(this, WakeWordService.class);
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
+        prefs.edit().putBoolean("wake_enabled", true).apply();
+        updateWakeButton();
+        addMessage("SYSTEM", "Wake Word शुरू हो रहा है। पहली बार हिंदी Offline Model डाउनलोड होगा।");
+    }
+
+    private void updateWakeButton() {
+        if (wakeButton != null) wakeButton.setText(
+            prefs != null && prefs.getBoolean("wake_enabled", false) ? "Wake: ON • बंद करें" : "Wake: OFF • चालू करें");
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == WAKE_PERMISSION_REQUEST) {
+            boolean audioGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (audioGranted) startWakeWordService();
+            else {
+                addMessage("SYSTEM", "Wake Word के लिए माइक्रोफोन अनुमति आवश्यक है। अनुमति के बिना यह चालू नहीं होगा।");
+                prefs.edit().putBoolean("wake_enabled", false).apply();
+                updateWakeButton();
+            }
+        }
+    }
+
+    private void handleWakeIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("jarvis_wake_detected", false)) {
+            intent.removeExtra("jarvis_wake_detected");
+            addMessage("SYSTEM", "हाँ, मैं सुन रहा हूँ। अब अपना कमांड बोलिए।");
+            new android.os.Handler(getMainLooper()).postDelayed(this::startVoice, 700);
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWakeIntent(intent);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateWakeButton();
+    }
+
+    private void resumeWakeAfterCommand() {
+        if (prefs != null && prefs.getBoolean("wake_enabled", false)) {
+            new android.os.Handler(getMainLooper()).postDelayed(() -> {
+                if (!isFinishing() && prefs.getBoolean("wake_enabled", false)) startWakeWordService();
+            }, 3500);
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SPEECH_REQUEST && result == RESULT_OK && data != null) {
-            ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (results != null && !results.isEmpty()) { input.setText(results.get(0)); sendMessage(); }
+        if (request == SPEECH_REQUEST) {
+            if (result == RESULT_OK && data != null) {
+                ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (results != null && !results.isEmpty()) { input.setText(results.get(0)); sendMessage(); }
+            }
+            resumeWakeAfterCommand();
         }
     }
     @Override protected void onDestroy() {
