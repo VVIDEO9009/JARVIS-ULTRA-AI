@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app.main import app, RATE_LIMITS, allow_request
+from app.main import app, RATE_LIMITS, allow_request, RequestBodyLimitMiddleware
 from app.routers.chat import ChatRequest, chat
 
 
@@ -141,6 +141,40 @@ class ApiSecurityTests(unittest.TestCase):
                 },
             )
         self.assertEqual(response.status_code, 413)
+
+
+class StreamedRequestBodyLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chunked_body_without_content_length_is_rejected(self):
+        async def downstream(scope, receive, send):
+            await receive()
+            await receive()
+            await send({
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            })
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        middleware = RequestBodyLimitMiddleware(downstream, max_body_bytes=4)
+        chunks = [
+            {"type": "http.request", "body": b"123", "more_body": True},
+            {"type": "http.request", "body": b"456", "more_body": False},
+        ]
+        sent = []
+
+        async def receive():
+            return chunks.pop(0)
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware(
+            {"type": "http", "method": "POST", "path": "/api/chat"},
+            receive,
+            send,
+        )
+        self.assertEqual(sent[0]["status"], 413)
+        self.assertIn(b"Request body too large", sent[1]["body"])
 
 
 if __name__ == "__main__":
