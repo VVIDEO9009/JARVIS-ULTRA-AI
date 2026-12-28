@@ -287,8 +287,27 @@ public class MainActivity extends Activity {
         String trainNumber = matcher.group();
         Calendar journeyDate = Calendar.getInstance();
         String lower = query.toLowerCase(Locale.ROOT);
-        if (lower.contains("परसों")) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
-        else if (lower.contains("कल") || lower.contains("yesterday")) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
+        boolean dayAfterTomorrow = lower.contains("आने वाले परसों")
+            || lower.contains("आने वाला परसों") || lower.contains("day after tomorrow");
+        boolean dayBeforeYesterday = lower.contains("बीते परसों")
+            || lower.contains("पिछले परसों") || lower.contains("day before yesterday");
+        boolean tomorrow = lower.contains("tomorrow") || lower.contains("आने वाला कल")
+            || lower.contains("आने वाले कल") || lower.contains("कल जाना")
+            || lower.contains("कल की यात्रा");
+        boolean yesterday = lower.contains("yesterday") || lower.contains("बीते कल")
+            || lower.contains("पिछले कल") || lower.contains("कल गया");
+        if (lower.contains("परसों") && !dayAfterTomorrow && !dayBeforeYesterday) {
+            showReply("‘परसों’ से आपका मतलब आने वाला परसों है या बीता हुआ परसों? कृपया यात्रा की तारीख साफ बताइए।", query);
+            return;
+        }
+        if (lower.contains("कल") && !tomorrow && !yesterday) {
+            showReply("‘कल’ से आपका मतलब आने वाला कल है या बीता हुआ कल? ट्रेन की यात्रा की तारीख स्पष्ट बताइए।", query);
+            return;
+        }
+        if (dayAfterTomorrow) journeyDate.add(Calendar.DAY_OF_YEAR, 2);
+        else if (dayBeforeYesterday) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
+        else if (tomorrow) journeyDate.add(Calendar.DAY_OF_YEAR, 1);
+        else if (yesterday) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
         String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(journeyDate.getTime());
         addMessage("SYSTEM", "ट्रेन " + trainNumber + " का ताज़ा रनिंग स्टेटस प्राप्त किया जा रहा है…");
 
@@ -437,18 +456,20 @@ public class MainActivity extends Activity {
 
     private void rememberConversation(String question, String answer) {
         try {
-            JSONObject userTurn = new JSONObject();
-            userTurn.put("role", "user");
-            userTurn.put("content", question);
-            conversationContext.add(userTurn);
+            synchronized (conversationContext) {
+                JSONObject userTurn = new JSONObject();
+                userTurn.put("role", "user");
+                userTurn.put("content", question.length() > 8000 ? question.substring(0, 8000) : question);
+                conversationContext.add(userTurn);
 
-            JSONObject assistantTurn = new JSONObject();
-            assistantTurn.put("role", "assistant");
-            assistantTurn.put("content", answer);
-            conversationContext.add(assistantTurn);
+                JSONObject assistantTurn = new JSONObject();
+                assistantTurn.put("role", "assistant");
+                assistantTurn.put("content", answer.length() > 8000 ? answer.substring(0, 8000) : answer);
+                conversationContext.add(assistantTurn);
 
-            while (conversationContext.size() > 16) {
-                conversationContext.remove(0);
+                while (conversationContext.size() > 16) {
+                    conversationContext.remove(0);
+                }
             }
         } catch (Exception ignored) {
             // Conversation context is optional; a JSON error must not block chat replies.
@@ -497,37 +518,44 @@ public class MainActivity extends Activity {
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(10000);
-        connection.setReadTimeout(15000);
+        // Provider requests may legitimately take longer than a short mobile timeout.
+        connection.setReadTimeout(100000);
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         String apiKey = getStoredApiKey().trim();
         if (!apiKey.isEmpty()) connection.setRequestProperty("X-Jarvis-Key", apiKey);
-        JSONObject payload = new JSONObject();
-        payload.put("message", message);
-        payload.put("user_id", "local-user");
-        JSONArray history = new JSONArray();
-        for (JSONObject turn : conversationContext) {
-            history.put(turn);
-        }
-        payload.put("history", history);
-        byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
-        try (OutputStream output = connection.getOutputStream()) {
-            output.write(body);
-        }
-        int code = connection.getResponseCode();
-        InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        if (stream != null) {
-            try (InputStream in = stream) {
-                byte[] buffer = new byte[4096];
-                int count;
-                while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("message", message);
+            payload.put("user_id", "local-user");
+            JSONArray history = new JSONArray();
+            synchronized (conversationContext) {
+                for (JSONObject turn : conversationContext) {
+                    history.put(new JSONObject(turn.toString()));
+                }
             }
+            payload.put("history", history);
+            byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+            }
+            int code = connection.getResponseCode();
+            InputStream stream = code >= 200 && code < 300
+                ? connection.getInputStream() : connection.getErrorStream();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            if (stream != null) {
+                try (InputStream in = stream) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                }
+            }
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            JSONObject response = new JSONObject(bytes.toString("UTF-8"));
+            return response.optString("reply", "सर्वर से जवाब मिला, लेकिन reply खाली है।");
+        } finally {
+            connection.disconnect();
         }
-        connection.disconnect();
-        if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
-        JSONObject response = new JSONObject(bytes.toString("UTF-8"));
-        return response.optString("reply", "सर्वर से जवाब मिला, लेकिन reply खाली है।");
     }
 
     private void configureServer() {

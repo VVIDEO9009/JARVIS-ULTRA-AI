@@ -1,5 +1,6 @@
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -42,20 +43,23 @@ class FakeAsyncClient:
 
 
 class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def fake_request():
+        return SimpleNamespace(state=SimpleNamespace(user_id="test-user"))
     async def test_provider_disabled_by_default(self):
         with patch.dict("os.environ", {}, clear=True):
-            result = await chat(ChatRequest(message="Hello"))
+            result = await chat(ChatRequest(message="Hello"), self.fake_request())
         self.assertEqual(result["provider"], "disabled")
         self.assertIs(result["paid_usage"], False)
 
     async def test_unknown_provider_is_rejected(self):
         with patch.dict("os.environ", {"AI_PROVIDER": "unknown"}, clear=True):
-            result = await chat(ChatRequest(message="Hello"))
+            result = await chat(ChatRequest(message="Hello"), self.fake_request())
         self.assertEqual(result["provider"], "unsupported")
 
     async def test_ollama_requires_model_name(self):
         with patch.dict("os.environ", {"AI_PROVIDER": "ollama", "OLLAMA_MODEL": ""}, clear=True):
-            result = await chat(ChatRequest(message="Hello"))
+            result = await chat(ChatRequest(message="Hello"), self.fake_request())
         self.assertEqual(result["provider"], "ollama")
         self.assertIn("model", result["reply"].lower())
 
@@ -65,13 +69,13 @@ class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
                "OLLAMA_MODEL": "test-model"}
         with patch.dict("os.environ", env, clear=True):
             with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
-                result = await chat(ChatRequest(message="Namaste"))
+                result = await chat(ChatRequest(message="Namaste"), self.fake_request())
         self.assertEqual(result["reply"], "Namaste, JARVIS ready hai.")
         self.assertEqual(result["provider"], "ollama")
 
     async def test_gemini_requires_key_and_does_not_call_provider(self):
         with patch.dict("os.environ", {"AI_PROVIDER": "gemini", "GEMINI_API_KEY": ""}, clear=True):
-            result = await chat(ChatRequest(message="Hello"))
+            result = await chat(ChatRequest(message="Hello"), self.fake_request())
         self.assertEqual(result["billing"], "not_called")
 
     async def test_gemini_success_uses_server_side_key_header(self):
@@ -82,7 +86,7 @@ class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
                "GEMINI_MODEL": "gemini-3.8-flash"}
         with patch.dict("os.environ", env, clear=True):
             with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
-                result = await chat(ChatRequest(message="Namaste"))
+                result = await chat(ChatRequest(message="Namaste"), self.fake_request())
         self.assertEqual(result["reply"], "Namaste from Gemini")
         self.assertEqual(result["provider"], "gemini")
         self.assertNotIn("test-secret", FakeAsyncClient.last_url)
@@ -92,8 +96,23 @@ class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
         env = {"AI_PROVIDER": "gemini", "GEMINI_API_KEY": "test-secret",
                "GEMINI_MODEL": "../unexpected"}
         with patch.dict("os.environ", env, clear=True):
-            result = await chat(ChatRequest(message="Hello"))
+            result = await chat(ChatRequest(message="Hello"), self.fake_request())
         self.assertEqual(result["billing"], "not_called")
+
+    async def test_ollama_receives_only_authenticated_users_saved_memory(self):
+        FakeAsyncClient.response_data = {"message": {"content": "Memory context used"}}
+        env = {"AI_PROVIDER": "ollama", "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+               "OLLAMA_MODEL": "test-model"}
+        saved = {"test-user": [{"text": "My saved preference", "category": "preference"}],
+                 "another-user": [{"text": "Private other user note", "category": "private"}]}
+        with patch.dict("os.environ", env, clear=True):
+            with patch("app.routers.chat.load_saved_memory", return_value=saved):
+                with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
+                    await chat(ChatRequest(message="What do you remember?"), self.fake_request())
+        system_message = FakeAsyncClient.last_payload["messages"][0]
+        self.assertEqual(system_message["role"], "system")
+        self.assertIn("My saved preference", system_message["content"])
+        self.assertNotIn("Private other user note", system_message["content"])
 
 
 class ApiSecurityTests(unittest.TestCase):

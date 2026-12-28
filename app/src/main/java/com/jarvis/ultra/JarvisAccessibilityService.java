@@ -2,6 +2,7 @@ package com.jarvis.ultra;
 
 import android.accessibilityservice.AccessibilityService;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.List;
 import java.util.Locale;
@@ -106,15 +107,26 @@ public class JarvisAccessibilityService extends AccessibilityService {
         try {
             focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
             if (focused == null || focused.isPassword() || !focused.isEditable()) return false;
+            // Block sensitive input types even when the app hides or omits its field hint.
+            int inputType = focused.getInputType();
+            int variation = inputType & InputType.TYPE_MASK_VARIATION;
+            if (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                    || variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
+                return false;
+            }
             CharSequence hint = android.os.Build.VERSION.SDK_INT >= 26 ? focused.getHintText() : null;
-            String hintText = hint == null ? "" : hint.toString().toLowerCase(Locale.ROOT);
-            if (hintText.contains("password") || hintText.contains("पासवर्ड") ||
-                hintText.contains("otp") || hintText.contains("pin") ||
-                hintText.contains("ओटीपी") || hintText.contains("amount") ||
-                hintText.contains("राशि") || hintText.contains("account") ||
-                hintText.contains("खाता") || hintText.contains("card") ||
-                hintText.contains("cvv") || hintText.contains("upi") ||
-                hintText.contains("bank") || hintText.contains("verification")) return false;
+            CharSequence description = focused.getContentDescription();
+            String hintText = ((hint == null ? "" : hint.toString()) + " "
+                + (description == null ? "" : description.toString())).toLowerCase(Locale.ROOT);
+            String[] sensitiveLabels = {"password", "पासवर्ड", "otp", "pin", "ओटीपी",
+                "amount", "राशि", "account", "खाता", "card", "cvv", "upi", "bank",
+                "verification", "security code", "पासकोड", "पास कोड", "transaction",
+                "लेनदेन", "transfer", "भुगतान"};
+            for (String sensitiveLabel : sensitiveLabels) {
+                if (hintText.contains(sensitiveLabel)) return false;
+            }
             Bundle args = new Bundle();
             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
             return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);

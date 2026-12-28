@@ -3,6 +3,7 @@ name: JARVIS Backend Check
 on:
   push:
     branches:
+      - main
       - fix/backend-main-router-lines
     paths:
       - 'backend/**'
