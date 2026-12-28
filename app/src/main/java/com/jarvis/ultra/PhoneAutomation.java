@@ -92,8 +92,11 @@ public final class PhoneAutomation {
             return true;
         }
 
-        if (q.startsWith("खोलो ") || q.startsWith("ओपन ") || q.startsWith("open ")) {
+        boolean openCommand = q.startsWith("खोलो ") || q.startsWith("ओपन ") || q.startsWith("open ")
+            || q.endsWith(" खोलो") || q.endsWith(" ओपन") || q.endsWith(" open");
+        if (openCommand) {
             String wanted = q.replaceFirst("^(खोलो|ओपन|open)\\s*", "")
+                .replaceFirst("\\s+(खोलो|ओपन|open)$", "")
                 .replace(" ऐप", "").trim();
             String packageName = knownPackage(wanted);
             Intent launch = packageName == null ? findLauncherApp(activity, wanted) :
