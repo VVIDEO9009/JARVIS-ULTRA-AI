@@ -1,37 +1,28 @@
 package com.jarvis.ultra;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 public class JarvisAccessibilityService extends AccessibilityService {
-    private BroadcastReceiver commandReceiver;
+    private static JarvisAccessibilityService activeInstance;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
-        commandReceiver = new BroadcastReceiver() {
-            @Override public void onReceive(Context context, Intent intent) {
-                String command = intent.getStringExtra(PhoneAutomation.EXTRA_COMMAND);
-                if (command == null) return;
-                switch (command) {
-                    case "back": performGlobalAction(GLOBAL_ACTION_BACK); break;
-                    case "home": performGlobalAction(GLOBAL_ACTION_HOME); break;
-                    case "recents": performGlobalAction(GLOBAL_ACTION_RECENTS); break;
-                    case "notifications": performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
-                    case "quick_settings": performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); break;
-                    case "scroll_down": scrollActiveWindow(true); break;
-                    case "scroll_up": scrollActiveWindow(false); break;
-                }
-            }
-        };
-        IntentFilter filter = new IntentFilter(PhoneAutomation.ACTION_COMMAND);
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(commandReceiver, filter);
+        activeInstance = this;
+    }
+
+    public static boolean performCommand(String command) {
+        JarvisAccessibilityService service = activeInstance;
+        if (service == null || command == null) return false;
+        switch (command) {
+            case "back": service.performGlobalAction(GLOBAL_ACTION_BACK); return true;
+            case "home": service.performGlobalAction(GLOBAL_ACTION_HOME); return true;
+            case "recents": service.performGlobalAction(GLOBAL_ACTION_RECENTS); return true;
+            case "notifications": service.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); return true;
+            case "quick_settings": service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); return true;
+            case "scroll_down": service.scrollActiveWindow(true); return true;
+            case "scroll_up": service.scrollActiveWindow(false); return true;
+            default: return false;
         }
     }
 
@@ -70,9 +61,7 @@ public class JarvisAccessibilityService extends AccessibilityService {
     @Override public void onInterrupt() { }
 
     @Override public void onDestroy() {
-        if (commandReceiver != null) {
-            try { unregisterReceiver(commandReceiver); } catch (Exception ignored) { }
-        }
+        if (activeInstance == this) activeInstance = null;
         super.onDestroy();
     }
 }
