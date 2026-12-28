@@ -7,6 +7,19 @@
         android:label="JARVIS ULTRA AI"
         android:theme="@style/AppTheme">
         <activity android:name=".FeatureActivity" android:exported="false" />
+        <service
+            android:name=".JarvisAccessibilityService"
+            android:label="JARVIS फोन नियंत्रण"
+            android:description="@string/accessibility_service_description"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/jarvis_accessibility_service"/>
+        </service>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
