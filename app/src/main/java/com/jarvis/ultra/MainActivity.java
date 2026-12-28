@@ -173,54 +173,67 @@ public class MainActivity extends Activity {
 
     // Use WebView's real browser request context for Loko's permitted mobile-app API.
     // Never spoof a browser Origin/User-Agent from native Java networking.
-    private boolean handleNavigationCommand(String query) {
-        String command = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    private String normalizeVoiceCommand(String query) {
+        return query == null ? "" : query.toLowerCase(Locale.ROOT)
+            .replaceAll("[\\p{Punct}\\p{S}]+", " ")
+            .replaceAll("\\s+", " ").trim();
+    }
 
-        if (command.contains("कैमरा खोल") || command.contains("कैमरा चालू")
-                || command.contains("face scan") || command.contains("face camera")
-                || command.contains("चेहरा स्कैन") || command.contains("open camera")) {
+    private boolean saysAny(String text, String... phrases) {
+        for (String phrase : phrases) {
+            if (text.contains(phrase)) return true;
+        }
+        return false;
+    }
+
+    // Free-first local intent understanding: accepts natural Hindi/English variants.
+    // Unrecognized requests continue to the configured assistant backend, if available.
+    private boolean handleNavigationCommand(String query) {
+        String command = normalizeVoiceCommand(query);
+
+        if (saysAny(command, "कैमरा", "camera", "face scan", "face camera",
+                "चेहरा स्कैन", "चेहरा देख", "फेस चेक", "selfie", "सेल्फी", "photo lo")) {
             showReply("फ्रंट कैमरा और Face Detection खोल रहा हूँ। कैमरा अनुमति माँगी जा सकती है।", query);
             new android.os.Handler(getMainLooper()).postDelayed(
                 () -> startActivity(new Intent(this, FaceCameraActivity.class)), 350);
             return true;
         }
-        if (command.contains("security center") || command.contains("सिक्योरिटी सेंटर")
-                || command.contains("सुरक्षा केंद्र") || command.contains("सिक्योरिटी खोल")) {
+        if (saysAny(command, "security center", "सिक्योरिटी", "सुरक्षा केंद्र",
+                "फोन की सुरक्षा", "security check", "सुरक्षा जांच", "permissions dikhao",
+                "अनुमति दिखा", "सुरक्षा सेटिंग")) {
             showReply("Security Center खोल रहा हूँ।", query);
             new android.os.Handler(getMainLooper()).postDelayed(
                 () -> startActivity(new Intent(this, SecurityCenterActivity.class)), 250);
             return true;
         }
-        if (command.contains("reminder") || command.contains("रिमाइंडर")
-                || command.contains("याद दिलाने")) {
-            showReply("Reminders और दूसरे Tools खोल रहा हूँ।", query);
+        if (saysAny(command, "reminder", "रिमाइंडर", "याद दिलाने", "याद दिला",
+                "reminders dikhao", "रिमाइंडर दिखा", "reminder set", "मुझे याद रखना")) {
+            showReply("Reminders और दूसरे Tools खोल रहा हूँ। तारीख और समय की पुष्टि स्क्रीन पर करनी होगी।", query);
             new android.os.Handler(getMainLooper()).postDelayed(
                 () -> startActivity(new Intent(this, FeatureActivity.class)), 250);
             return true;
         }
-        if (command.contains("tools") || command.contains("टूल्स")
-                || command.contains("सभी फीचर") || command.contains("सभी फीचर्स")) {
+        if (saysAny(command, "tools", "टूल्स", "सभी फीचर", "सभी फीचर्स",
+                "और क्या कर सकते", "क्या क्या कर सकते", "features dikhao")) {
             showReply("JARVIS Tools खोल रहा हूँ।", query);
             new android.os.Handler(getMainLooper()).postDelayed(
                 () -> startActivity(new Intent(this, FeatureActivity.class)), 250);
             return true;
         }
-        if (command.contains("मेरी यादें") || command.contains("नोट्स खोल")
-                || command.contains("notes") || command.contains("open notes")
-                || command.contains("मेरे नोट")) {
+        if (saysAny(command, "मेरी यादें", "नोट्स", "notes", "मेरे नोट",
+                "याद किया था", "क्या याद है", "saved notes", "मेरी बातें")) {
             showReply("आपकी सेव की हुई यादें खोल रहा हूँ।", query);
             showSaved("notes");
             return true;
         }
-        if (command.contains("मेरे काम") || command.contains("काम खोल")
-                || command.contains("मेरे टास्क") || command.contains("tasks")
-                || command.contains("open tasks")) {
+        if (saysAny(command, "मेरे काम", "काम खोल", "मेरे टास्क", "tasks",
+                "मेरे कार्य", "काम दिखा", "saved tasks", "task list")) {
             showReply("आपके सेव किए हुए काम खोल रहा हूँ।", query);
             showSaved("tasks");
             return true;
         }
-        if (command.contains("wake word बंद") || command.contains("वेक वर्ड बंद")
-                || command.contains("wake off") || command.contains("sleep mode")) {
+        if (saysAny(command, "wake word बंद", "वेक वर्ड बंद", "wake off",
+                "sleep mode", "जार्विस सो जाओ", "सो जाओ")) {
             if (prefs.getBoolean("wake_enabled", false)) {
                 toggleWakeWord();
                 showReply("Wake Word बंद कर दिया है। Voice बटन से आप फिर भी मुझसे बात कर सकते हैं।", query);
@@ -229,9 +242,8 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-        if (command.contains("wake word चालू") || command.contains("वेक वर्ड चालू")
-                || command.contains("wake on") || command.contains("जार्विस जागो")
-                || command.contains("jarvis wake up")) {
+        if (saysAny(command, "wake word चालू", "वेक वर्ड चालू", "wake on",
+                "जार्विस जागो", "jarvis wake up", "हमेशा सुनो")) {
             if (prefs.getBoolean("wake_enabled", false)) {
                 showReply("Wake Word पहले से चालू है।", query);
             } else {
@@ -241,13 +253,17 @@ public class MainActivity extends Activity {
             return true;
         }
         if (command.equals("होम") || command.equals("होम स्क्रीन")
-                || command.contains("home screen") || command.contains("मुख्य स्क्रीन खोल")) {
+                || saysAny(command, "home screen", "मुख्य स्क्रीन खोल", "वापस चैट")) {
             showReply("आप JARVIS की मुख्य चैट स्क्रीन पर हैं।", query);
             return true;
         }
-        if ((command.contains("ट्रेन स्टेटस") || command.contains("train status")
-                || command.contains("ट्रेन की स्थिति")) && !isTrainStatusQuery(query)) {
-            showReply("लाइव ट्रेन स्टेटस के लिए पाँच अंकों का ट्रेन नंबर बोलिए। उदाहरण: ट्रेन 12345 का स्टेटस बताओ।", query);
+        if (saysAny(command, "train status", "ट्रेन स्टेटस", "ट्रेन की स्थिति",
+                "ट्रेन का हाल", "रनिंग स्टेटस", "गाड़ी कहां है")) {
+            if (isTrainStatusQuery(query)) {
+                fetchTrainStatus(query);
+            } else {
+                showReply("लाइव ट्रेन स्टेटस के लिए पाँच अंकों का ट्रेन नंबर बोलिए। उदाहरण: ट्रेन 12345 का स्टेटस बताओ।", query);
+            }
             return true;
         }
         return false;
