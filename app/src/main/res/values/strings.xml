@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">JARVIS ULTRA AI</string>
+    <string name="accessibility_service_description">JARVIS के स्पष्ट वॉइस कमांड पर Back, Home, Recent Apps, Notification panel और scroll नियंत्रण। यह स्क्रीन का टेक्स्ट पढ़ने या स्वतः टैप करने की अनुमति नहीं माँगता।</string>
+</resources>
