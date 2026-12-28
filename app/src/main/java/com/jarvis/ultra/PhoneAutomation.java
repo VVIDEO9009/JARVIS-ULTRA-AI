@@ -2,7 +2,7 @@ package com.jarvis.ultra;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
-import android.app.AlarmManager;
+import android.provider.AlarmClock;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -81,10 +81,10 @@ public final class PhoneAutomation {
             }
             int hour = Integer.parseInt(m.group(1));
             int minute = Integer.parseInt(m.group(2));
-            Intent alarm = new Intent(AlarmManager.ACTION_SET_ALARM)
-                .putExtra(AlarmManager.EXTRA_HOUR, hour)
-                .putExtra(AlarmManager.EXTRA_MINUTES, minute)
-                .putExtra(AlarmManager.EXTRA_MESSAGE, "JARVIS अलार्म");
+            Intent alarm = new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS अलार्म");
             try {
                 activity.startActivity(alarm);
                 reply.accept("अलार्म सेट करने की स्क्रीन खुल गई है। समय जाँचकर पुष्टि करें।");
