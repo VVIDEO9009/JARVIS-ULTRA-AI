@@ -1,0 +1,290 @@
+package com.jarvis.ultra;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.content.Intent;
+import android.net.Uri;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.widget.*;
+import android.security.keystore.KeyProperties;
+import android.security.keystore.KeyGenParameterSpec;
+import android.util.Base64;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+public class FeatureActivity extends Activity {
+    private static final int PICK_DOCUMENT = 81;
+    private static final int PICK_IMAGE = 82;
+    private static final int PICK_VIDEO = 83;
+    private static final String API_KEY_ALIAS = "JARVIS_Backend_Api_Key";
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private LinearLayout content;
+    private EditText query, goal, reminder, memory;
+    private TextView status;
+    private String pendingType = "document";
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        buildUi();
+    }
+
+    private TextView text(String value, int size) {
+        TextView t = new TextView(this);
+        t.setText(value); t.setTextColor(Color.WHITE); t.setTextSize(size);
+        t.setPadding(8, 10, 8, 10);
+        return t;
+    }
+
+    private EditText field(String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint); e.setTextColor(Color.WHITE); e.setHintTextColor(Color.LTGRAY);
+        e.setPadding(12, 8, 12, 8);
+        return e;
+    }
+
+    private Button button(String title, Runnable action) {
+        Button b = new Button(this); b.setText(title);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        content = new LinearLayout(this); content.setOrientation(1);
+        content.setPadding(16, 16, 16, 20); content.setBackgroundColor(Color.rgb(7,17,31));
+        scroll.addView(content);
+        TextView title = text("JARVIS  //  ADVANCED TOOLS", 22);
+        title.setGravity(Gravity.CENTER); content.addView(title);
+        content.addView(text("इन टूल्स के लिए Server URL और Device Token पहले सेव होना चाहिए।", 13));
+
+        content.addView(text("🌐 इंटरनेट खोज", 18));
+        query = field("क्या खोजना है?");
+        content.addView(query);
+        content.addView(button("खोजें", () -> postText("/api/search", "query", query.getText().toString())));
+
+        content.addView(text("🧠 AI Agent Planner", 18));
+        goal = field("अपना लक्ष्य लिखें...");
+        content.addView(goal);
+        content.addView(button("योजना बनाएँ", () -> postText("/api/agents/plan", "goal", goal.getText().toString())));
+
+        content.addView(text("⏰ Reminder", 18));
+        reminder = field("रिमाइंडर और तारीख/समय लिखें...");
+        content.addView(reminder);
+        content.addView(button("रिमाइंडर सेव करें", () -> saveReminder()));
+
+        content.addView(text("💾 Long-term Memory", 18));
+        memory = field("JARVIS को क्या याद रखना है?");
+        content.addView(memory);
+        content.addView(button("याद रखें", () -> saveMemory()));
+
+        content.addView(text("📄 दस्तावेज़ समझें", 18));
+        content.addView(button("PDF / Word / Excel / TXT चुनें", () -> pick(PICK_DOCUMENT, "document")));
+        content.addView(text("🖼 फोटो समझें", 18));
+        content.addView(button("फोटो चुनें", () -> pick(PICK_IMAGE, "image")));
+        content.addView(text("🎬 वीडियो जाँचें", 18));
+        content.addView(button("वीडियो चुनें", () -> pick(PICK_VIDEO, "video")));
+
+        status = text("तैयार। कोई paid AI सेवा अपने-आप चालू नहीं होगी।", 14);
+        status.setBackgroundColor(Color.rgb(16,42,65));
+        content.addView(status);
+        content.addView(button("वापस चैट पर जाएँ", () -> finish()));
+        setContentView(scroll);
+    }
+
+    private void pick(int request, String type) {
+        pendingType = type;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(type.equals("image") ? "image/*" : type.equals("video") ? "video/*" : "*/*");
+        if (type.equals("document")) {
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/pdf",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "text/plain",
+                "text/markdown"
+            });
+        }
+        startActivityForResult(i, request);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        String endpoint = request == PICK_IMAGE ? "/api/vision/analyze"
+            : request == PICK_VIDEO ? "/api/video/inspect" : "/api/documents/inspect";
+        upload(endpoint, uri, request == PICK_IMAGE ? "image" : request == PICK_VIDEO ? "video" : "document");
+    }
+
+    private void setStatus(String value) {
+        runOnUiThread(() -> status.setText(value));
+    }
+
+    private String serverUrl() {
+        return getSharedPreferences("jarvis_local", MODE_PRIVATE)
+            .getString("backend_url", "").trim().replaceAll("/+$", "");
+    }
+
+    private String storedApiKey() {
+        try {
+            String encoded = getSharedPreferences("jarvis_local", MODE_PRIVATE)
+                .getString("backend_api_key_enc", "");
+            if (encoded.isEmpty()) return "";
+            byte[] packed = Base64.decode(encoded, Base64.NO_WRAP);
+            int ivLength = packed[0] & 0xff;
+            if (ivLength <= 0 || packed.length <= 1 + ivLength) return "";
+            byte[] iv = java.util.Arrays.copyOfRange(packed, 1, 1 + ivLength);
+            byte[] encrypted = java.util.Arrays.copyOfRange(packed, 1 + ivLength, packed.length);
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+            SecretKey key = (SecretKey) ks.getKey(API_KEY_ALIAS, null);
+            if (key == null) return "";
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+        } catch (Exception e) { return ""; }
+    }
+
+    private void postText(String path, String key, String value) {
+        String v = value == null ? "" : value.trim();
+        if (v.isEmpty()) { setStatus("पहले जानकारी लिखें।"); return; }
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject(); body.put(key, v);
+                String result = request(path, body);
+                setStatus(pretty(result));
+            } catch (Exception e) { setStatus("कनेक्शन/अनुरोध त्रुटि: " + e.getClass().getSimpleName()); }
+        });
+    }
+
+    private void saveReminder() {
+        String value = reminder.getText().toString().trim();
+        if (value.isEmpty()) { setStatus("पहले रिमाइंडर लिखें।"); return; }
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("title", value);
+                body.put("due_at", "उपयोगकर्ता द्वारा दिया गया समय");
+                setStatus(pretty(request("/api/reminders", body)));
+            } catch (Exception e) { setStatus("रिमाइंडर सेव नहीं हुआ: " + e.getClass().getSimpleName()); }
+        });
+    }
+
+    private void saveMemory() {
+        String value = memory.getText().toString().trim();
+        if (value.isEmpty()) { setStatus("पहले याद रखने वाली बात लिखें।"); return; }
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("text", value); body.put("category", "general");
+                setStatus(pretty(request("/api/memory", body)));
+            } catch (Exception e) { setStatus("Memory सेव नहीं हुई: " + e.getClass().getSimpleName()); }
+        });
+    }
+
+    private String request(String path, JSONObject body) throws Exception {
+        String base = serverUrl(), key = storedApiKey();
+        if (base.isEmpty() || key.isEmpty()) throw new IllegalStateException("Server URL/Device Token missing");
+        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        c.setRequestMethod("POST"); c.setConnectTimeout(10000); c.setReadTimeout(45000);
+        c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        c.setRequestProperty("X-Jarvis-Key", key);
+        try (OutputStream out = c.getOutputStream()) { out.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
+        return readResponse(c);
+    }
+
+    private String readResponse(HttpURLConnection c) throws Exception {
+        int code = c.getResponseCode();
+        InputStream stream = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        if (stream != null) try (InputStream in = stream) {
+            byte[] buffer = new byte[4096]; int n;
+            while ((n = in.read(buffer)) != -1) bytes.write(buffer, 0, n);
+        }
+        c.disconnect();
+        String result = bytes.toString("UTF-8");
+        if (code < 200 || code >= 300) throw new IOException("HTTP " + code + ": " + result);
+        return result;
+    }
+
+    private String pretty(String raw) {
+        try {
+            JSONObject o = new JSONObject(raw);
+            StringBuilder b = new StringBuilder();
+            if (o.has("reply")) b.append(o.optString("reply"));
+            if (o.has("abstract")) b.append(o.optString("abstract"));
+            if (o.has("source")) b.append("\nस्रोत: ").append(o.optString("source"));
+            if (o.has("url")) b.append("\n").append(o.optString("url"));
+            if (o.has("extracted_text")) {
+                String extracted = o.optString("extracted_text");
+                b.append("\nनिकाला गया टेक्स्ट:\n").append(extracted.substring(0, Math.min(7000, extracted.length())));
+            }
+            if (o.has("status")) b.append("\nस्थिति: ").append(o.optString("status"));
+            if (o.has("message")) b.append("\n").append(o.optString("message"));
+            if (o.has("plan")) b.append("\nयोजना: ").append(o.optJSONArray("plan"));
+            if (o.has("saved")) b.append("\nसफलतापूर्वक सेव हुआ।");
+            if (b.length() == 0) b.append(o.toString(2));
+            return b.toString();
+        } catch (Exception e) { return raw; }
+    }
+
+    private String fileName(Uri uri) {
+        String name = "upload.bin";
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int index = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) name = c.getString(index);
+            }
+        } catch (Exception ignored) {}
+        return name == null ? "upload.bin" : name.replaceAll("[\\r\\n\\\"\\\\]", "_");
+    }
+
+    private void upload(String path, Uri uri, String kind) {
+        setStatus("फाइल सुरक्षित तरीके से Backend पर भेजी जा रही है…");
+        executor.execute(() -> {
+            String boundary = "----JARVIS" + System.currentTimeMillis();
+            HttpURLConnection c = null;
+            try {
+                String base = serverUrl(), key = storedApiKey();
+                if (base.isEmpty() || key.isEmpty()) throw new IllegalStateException("Server URL/Device Token missing");
+                c = (HttpURLConnection) new URL(base + path).openConnection();
+                c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
+                c.setDoOutput(true); c.setRequestProperty("X-Jarvis-Key", key);
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                try (OutputStream out = c.getOutputStream(); InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("फाइल नहीं खुली");
+                    String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fileName(uri) + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+                    out.write(header.getBytes(StandardCharsets.UTF_8));
+                    byte[] buffer = new byte[8192]; int n; long total = 0;
+                    while ((n = in.read(buffer)) != -1) {
+                        total += n;
+                        long max = kind.equals("document") ? 15L*1024*1024 : kind.equals("image") ? 12L*1024*1024 : 30L*1024*1024;
+                        if (total > max) throw new IOException("फाइल निर्धारित आकार सीमा से बड़ी है।");
+                        out.write(buffer, 0, n);
+                    }
+                    out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+                }
+                String result = readResponse(c); c = null;
+                setStatus(pretty(result));
+            } catch (Exception e) { setStatus("फाइल प्रोसेस नहीं हुई: " + e.getMessage()); }
+            finally { if (c != null) c.disconnect(); }
+        });
+    }
+
+    @Override protected void onDestroy() {
+        executor.shutdownNow();
+        super.onDestroy();
+    }
+}
