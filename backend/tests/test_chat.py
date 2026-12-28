@@ -1,0 +1,67 @@
+import unittest
+from unittest.mock import patch
+
+from app.routers.chat import ChatRequest, chat
+
+
+class FakeResponse:
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"message": {"content": "Namaste, JARVIS ready hai."}}
+
+
+class FakeAsyncClient:
+    def __init__(self, *args, **kwargs):
+        self.request_url = None
+        self.request_payload = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, url, json):
+        self.request_url = url
+        self.request_payload = json
+        return FakeResponse()
+
+
+class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_disabled_by_default(self):
+        with patch.dict("os.environ", {}, clear=True):
+            result = await chat(ChatRequest(message="Hello"))
+        self.assertEqual(result["provider"], "disabled")
+        self.assertIs(result["paid_usage"], False)
+
+    async def test_unknown_provider_is_rejected(self):
+        with patch.dict("os.environ", {"AI_PROVIDER": "unknown"}, clear=True):
+            result = await chat(ChatRequest(message="Hello"))
+        self.assertEqual(result["provider"], "unsupported")
+        self.assertIs(result["paid_usage"], False)
+
+    async def test_ollama_requires_model_name(self):
+        env = {"AI_PROVIDER": "ollama", "OLLAMA_MODEL": ""}
+        with patch.dict("os.environ", env, clear=True):
+            result = await chat(ChatRequest(message="Hello"))
+        self.assertEqual(result["provider"], "ollama")
+        self.assertIn("model", result["reply"].lower())
+
+    async def test_ollama_success_uses_local_chat_endpoint(self):
+        env = {
+            "AI_PROVIDER": "ollama",
+            "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+            "OLLAMA_MODEL": "test-model",
+        }
+        with patch.dict("os.environ", env, clear=True):
+            with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
+                result = await chat(ChatRequest(message="Namaste"))
+        self.assertEqual(result["reply"], "Namaste, JARVIS ready hai.")
+        self.assertEqual(result["provider"], "ollama")
+        self.assertIs(result["paid_usage"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()
