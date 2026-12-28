@@ -22,14 +22,18 @@ Paid API key की जरूरत नहीं है। Ollama को उस�
 
 Default `AI_PROVIDER=disabled` ही रखें जब तक local model तैयार न हो। Ollama और model चलाने के लिए पर्याप्त RAM/CPU/GPU चाहिए। यह setup paid API usage नहीं करता, लेकिन hosting/server की लागत हो सकती है।
 
-## Backend सुरक्षा (public deployment से पहले)
-- `APP_ENV=production` में `JARVIS_API_KEY` खाली होने पर सभी `/api/` requests बंद रहेंगी (503)।
-- `JARVIS_API_KEY` सेट होने पर हर `/api/` request में `X-Jarvis-Key` header अनिवार्य है। Secret को लंबा, random रखें; GitHub में commit न करें।
-- `CORS_ALLOWED_ORIGINS` में केवल भरोसेमंद origins दें; `*` इस्तेमाल न करें। CORS, API-key authentication का विकल्प नहीं है।
-- Android app के सर्वर सेटिंग में निजी API key भरने पर हर `/api/chat` request के साथ `X-Jarvis-Key` header भेजा जाता है। Key Android Keystore की AES-GCM encryption से फोन पर सुरक्षित रखी जाती है। फिर भी rooted/compromised device या चलती app से key निकाली जा सकती है; इसलिए इसे केवल अपने भरोसेमंद निजी backend के लिए उपयोग करें और जरूरत पड़ने पर rotate करें।
+## सुरक्षा (अभी का baseline और deployment शर्तें)
+- Production में हर `/api/` endpoint पर authentication जरूरी है। बेहतर विकल्प `JARVIS_DEVICE_TOKENS` है: JSON map में हर trusted device के लिए अलग लंबा random token और server-side user ID रखें। Token हटाकर उस device का access revoke किया जा सकता है। `JARVIS_API_KEY` केवल legacy single-device fallback है।
+- Android app `X-Jarvis-Key` भेजता है और token को Android Keystore AES-GCM encryption से फोन पर रखता है। फिर भी compromised/rooted phone या runtime instrumentation से token चोरी हो सकता है; mobile client में कोई secret 100% सुरक्षित नहीं होता।
+- Backend authenticated identity से Memory/Reminders का owner तय करता है; client द्वारा भेजा गया `user_id` भरोसेमंद नहीं माना जाता।
+- API पर request-size limit, per-IP in-process rate limit, security headers और production में docs/OpenAPI बंद करने की व्यवस्था है। Rate limit process-local है; multi-worker/public deployment में reverse proxy/WAF या shared rate-limit store जरूरी है।
+- Production CORS में केवल exact trusted origins रखें; wildcard निषिद्ध है। Android native requests पर CORS लागू नहीं होता, इसलिए CORS authentication का विकल्प नहीं है।
+- Public deployment से पहले HTTPS/TLS reverse proxy, firewall, secret manager/environment secrets, persistent database with backups, log redaction, monitoring, dependency/security scanning और restore test जरूरी हैं। TLS proxy को forwarded headers केवल trusted proxy से स्वीकार करने चाहिए।
+- अभी JSON file storage production-grade encrypted database नहीं है; Android notes/history भी app-private storage में हैं, end-to-end encrypted नहीं। इस चरण को full security certification न समझें।
+- Paid AI default रूप से disabled है। कोई paid provider या billing अपने-आप enable नहीं होती।
 
 ## अभी उपलब्ध नहीं
-यह अभी ChatGPT-जैसा पूर्ण AI नहीं है। Ollama server deploy/configure करना, secure login, persistent user-specific memory, Android notifications/calendar, image/video model integration और वास्तविक phone automation अगले milestones हैं। Local Ollama adapter जोड़ने से अपने-आप hosted AI चालू नहीं होता।
+यह अभी ChatGPT-जैसा पूर्ण AI नहीं है। Production-grade identity lifecycle, encrypted database, robust distributed rate limiting, deployment hardening, Android local-data encryption, device enrollment/revocation UI, Android notifications/calendar, image/video model integration और वास्तविक phone automation अगले milestones हैं। Local Ollama adapter जोड़ने से अपने-आप hosted AI चालू नहीं होता।
 
 ## Build APK
 GitHub Actions में सफल build के बाद `JARVIS-ULTRA-AI-APK` artifact डाउनलोड करें।
