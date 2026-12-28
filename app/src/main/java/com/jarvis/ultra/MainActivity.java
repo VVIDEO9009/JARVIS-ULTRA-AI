@@ -46,7 +46,16 @@ public class MainActivity extends Activity {
         addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। सर्वर जोड़ने के लिए ‘सर्वर’ बटन दबाएँ।");
         String old = getSecureValue("history");
         if (!old.isEmpty()) addMessage("SYSTEM", "स्थानीय चैट इतिहास उपलब्ध है।");
-        handleWakeIntent(getIntent());
+        Intent launchIntent = getIntent();
+        boolean launchedByWakeWord = launchIntent != null
+            && launchIntent.getBooleanExtra("jarvis_wake_detected", false);
+        handleWakeIntent(launchIntent);
+        // If the user previously opted in, restore wake listening when JARVIS is opened.
+        // Do not restart the microphone here when this launch is the wake-word handoff
+        // to Android speech recognition; resumeWakeAfterCommand() handles that later.
+        if (!launchedByWakeWord && prefs.getBoolean("wake_enabled", false)) {
+            startWakeWordService();
+        }
     }
 
     private TextView label(String s, int size) {
