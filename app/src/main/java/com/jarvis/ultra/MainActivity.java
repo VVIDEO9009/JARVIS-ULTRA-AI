@@ -71,51 +71,144 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int navy() { return Color.rgb(7, 13, 25); }
+    private int panel() { return Color.rgb(15, 27, 45); }
+    private android.graphics.drawable.GradientDrawable shape(int color, int radiusDp, int strokeColor) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radiusDp * getResources().getDisplayMetrics().density);
+        if (strokeColor != Color.TRANSPARENT) d.setStroke((int)(1 * getResources().getDisplayMetrics().density), strokeColor);
+        return d;
+    }
+
     private TextView label(String s, int size) {
-        TextView t = new TextView(this); t.setText(s); t.setTextColor(Color.WHITE);
-        t.setTextSize(size); t.setPadding(12, 10, 12, 10); return t;
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextColor(Color.WHITE); t.setTextSize(size);
+        t.setPadding(14, 11, 14, 11);
+        return t;
+    }
+
+    private Button uiButton(String title, int background, Runnable action) {
+        Button b = new Button(this);
+        b.setText(title); b.setTextColor(Color.WHITE); b.setTextSize(12);
+        b.setAllCaps(false); b.setPadding(10, 7, 10, 7);
+        b.setBackground(shape(background, 16, Color.rgb(38, 72, 105)));
+        b.setOnClickListener(v -> action.run());
+        return b;
     }
 
     private void buildUi() {
-        LinearLayout page = new LinearLayout(this); page.setOrientation(1);
-        page.setPadding(18, 18, 18, 12); page.setBackgroundColor(Color.rgb(7,17,31));
-        TextView title = label("JARVIS  //  ULTRA AI", 23); title.setGravity(Gravity.CENTER);
-        page.addView(title);
-        TextView sub = label("FREE-FIRST • PRIVATE BY DESIGN • MODULAR AI", 11); sub.setGravity(Gravity.CENTER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(16, 14, 16, 12);
+        page.setBackgroundColor(navy());
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label("JARVIS", 25);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(Color.rgb(110, 220, 255));
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button server = uiButton("☷  Server", Color.rgb(20, 49, 72), () -> configureServer());
+        header.addView(server);
+        page.addView(header);
+
+        TextView sub = label("ULTRA AI  •  YOUR PERSONAL ASSISTANT", 10);
+        sub.setTextColor(Color.rgb(139, 166, 190));
+        sub.setPadding(15, 0, 15, 8);
         page.addView(sub);
-        feed = new LinearLayout(this); feed.setOrientation(1);
-        ScrollView scroll = new ScrollView(this); scroll.addView(feed);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.CENTER);
+        hero.setPadding(12, 12, 12, 14);
+        hero.setBackground(shape(Color.rgb(10, 24, 41), 24, Color.rgb(22, 73, 105)));
+        TextView orb = new TextView(this);
+        orb.setText("J");
+        orb.setTextColor(Color.rgb(195, 246, 255));
+        orb.setTextSize(52);
+        orb.setTypeface(null, android.graphics.Typeface.BOLD);
+        orb.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable orbBg = new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            new int[]{Color.rgb(16, 104, 145), Color.rgb(10, 34, 66), Color.rgb(6, 18, 35)});
+        orbBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        orbBg.setStroke((int)(2 * getResources().getDisplayMetrics().density), Color.rgb(74, 204, 255));
+        orb.setBackground(orbBg);
+        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(
+            (int)(126 * getResources().getDisplayMetrics().density),
+            (int)(126 * getResources().getDisplayMetrics().density));
+        orbLp.bottomMargin = 8;
+        hero.addView(orb, orbLp);
+        TextView ready = label("READY TO ASSIST", 11);
+        ready.setTextColor(Color.rgb(94, 221, 190));
+        ready.setGravity(Gravity.CENTER);
+        hero.addView(ready);
+        TextView tagline = label("बोलिए या संदेश लिखिए — JARVIS तैयार है", 13);
+        tagline.setTextColor(Color.rgb(185, 205, 224));
+        tagline.setGravity(Gravity.CENTER);
+        hero.addView(tagline);
+        page.addView(hero);
+
+        HorizontalScrollView shortcuts = new HorizontalScrollView(this);
+        shortcuts.setHorizontalScrollBarEnabled(false);
         LinearLayout actions = new LinearLayout(this);
-        Button voice = new Button(this); voice.setText("🎙 बोलें"); voice.setOnClickListener(v -> startVoice());
-        Button memory = new Button(this); memory.setText("यादें"); memory.setOnClickListener(v -> showSaved("notes"));
-        Button tasks = new Button(this); tasks.setText("काम"); tasks.setOnClickListener(v -> showSaved("tasks"));
-        Button server = new Button(this); server.setText("सर्वर"); server.setOnClickListener(v -> configureServer());
-        Button tools = new Button(this); tools.setText("टूल्स"); tools.setOnClickListener(v -> startActivity(new Intent(this, FeatureActivity.class)));
-        wakeButton = new Button(this); wakeButton.setText("Wake: OFF"); wakeButton.setOnClickListener(v -> toggleWakeWord());
-        actions.addView(voice, new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(memory, new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(tasks, new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(server, new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(tools, new LinearLayout.LayoutParams(0, -2, 1));
-        page.addView(actions);
+        actions.setPadding(0, 10, 0, 10);
+        Button voice = uiButton("🎙  बोलें", Color.rgb(13, 92, 128), () -> startVoice());
+        Button memory = uiButton("🧠  यादें", panel(), () -> showSaved("notes"));
+        Button tasks = uiButton("✓  काम", panel(), () -> showSaved("tasks"));
+        Button tools = uiButton("⚡  सभी टूल्स", panel(), () -> startActivity(new Intent(this, FeatureActivity.class)));
+        for (Button b : new Button[]{voice, memory, tasks, tools}) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.setMargins(0, 0, 8, 0);
+            actions.addView(b, p);
+        }
+        shortcuts.addView(actions);
+        page.addView(shortcuts);
+
+        feed = new LinearLayout(this);
+        feed.setOrientation(LinearLayout.VERTICAL);
+        feed.setPadding(2, 4, 2, 4);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(feed);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        wakeButton = uiButton("◉  Wake Word: OFF", Color.rgb(27, 48, 69), () -> toggleWakeWord());
         page.addView(wakeButton, new LinearLayout.LayoutParams(-1, -2));
         updateWakeButton();
+
         LinearLayout row = new LinearLayout(this);
-        input = new EditText(this); input.setSingleLine(false); input.setHint("JARVIS को संदेश लिखें...");
-        input.setTextColor(Color.WHITE); input.setHintTextColor(Color.LTGRAY);
-        Button send = new Button(this); send.setText("भेजें"); send.setOnClickListener(v -> sendMessage());
-        row.addView(input, new LinearLayout.LayoutParams(0, -2, 1)); row.addView(send);
-        page.addView(row);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(8, 5, 5, 5);
+        row.setBackground(shape(Color.rgb(17, 31, 49), 20, Color.rgb(35, 77, 107)));
+        input = new EditText(this);
+        input.setSingleLine(false);
+        input.setMaxLines(4);
+        input.setTextSize(15);
+        input.setHint("JARVIS को संदेश लिखें...");
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(Color.rgb(132, 155, 177));
+        input.setPadding(12, 8, 12, 8);
+        input.setBackgroundColor(Color.TRANSPARENT);
+        Button send = uiButton("➤", Color.rgb(0, 132, 184), () -> sendMessage());
+        row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(send, new LinearLayout.LayoutParams((int)(58 * getResources().getDisplayMetrics().density), -2));
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        rowLp.topMargin = 8;
+        page.addView(row, rowLp);
         setContentView(page);
     }
 
     private void addMessage(String who, String msg) {
-        TextView t = label(who + "\n" + msg, 15);
+        TextView t = label(who + "\\n" + msg, 14);
         t.setAutoLinkMask(android.text.util.Linkify.WEB_URLS);
         t.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-        t.setBackgroundColor(who.equals("JARVIS") ? Color.rgb(16,42,65) : Color.rgb(28,35,48));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0,8,0,8);
+        boolean jarvis = who.equals("JARVIS");
+        t.setBackground(shape(jarvis ? Color.rgb(13, 48, 69) : Color.rgb(24, 35, 51),
+            18, jarvis ? Color.rgb(29, 112, 145) : Color.rgb(48, 65, 84)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 6, 0, 6);
         feed.addView(t, lp);
     }
 
