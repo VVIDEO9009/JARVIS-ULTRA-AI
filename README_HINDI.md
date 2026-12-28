@@ -20,7 +20,13 @@ Paid API key की जरूरत नहीं है। Ollama को उस�
 4. `OLLAMA_BASE_URL` को Ollama server के address पर रखें।
 5. Backend restart करें।
 
-Default `AI_PROVIDER=disabled` ही रखें जब तक local model तैयार न हो। Ollama और model चलाने के लिए पर्याप्त RAM/CPU/GPU चाहिए। यह setup paid API usage नहीं करता, लेकिन hosting/server की लागत हो सकती है। Android app में model key या server secret न रखें।
+Default `AI_PROVIDER=disabled` ही रखें जब तक local model तैयार न हो। Ollama और model चलाने के लिए पर्याप्त RAM/CPU/GPU चाहिए। यह setup paid API usage नहीं करता, लेकिन hosting/server की लागत हो सकती है।
+
+## Backend सुरक्षा (public deployment से पहले)
+- `APP_ENV=production` में `JARVIS_API_KEY` खाली होने पर सभी `/api/` requests बंद रहेंगी (503)।
+- `JARVIS_API_KEY` सेट होने पर हर `/api/` request में `X-Jarvis-Key` header अनिवार्य है। Secret को लंबा, random रखें; GitHub में commit न करें।
+- `CORS_ALLOWED_ORIGINS` में केवल भरोसेमंद origins दें; `*` इस्तेमाल न करें। CORS, API-key authentication का विकल्प नहीं है।
+- अभी Android app में `X-Jarvis-Key` भेजने की सुविधा जोड़ी जानी बाकी है। इसलिए इस सुरक्षा बदलाव के बाद public backend को Android app से जोड़ने का दावा नहीं है। पहले Android client integration और secure secret storage पूरा करना होगा।
 
 ## अभी उपलब्ध नहीं
 यह अभी ChatGPT-जैसा पूर्ण AI नहीं है। Ollama server deploy/configure करना, secure login, persistent user-specific memory, Android notifications/calendar, image/video model integration और वास्तविक phone automation अगले milestones हैं। Local Ollama adapter जोड़ने से अपने-आप hosted AI चालू नहीं होता।
