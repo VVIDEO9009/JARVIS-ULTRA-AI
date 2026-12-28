@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
         tts = new TextToSpeech(this, status -> {});
         buildUi();
         addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। सर्वर जोड़ने के लिए ‘सर्वर’ बटन दबाएँ।");
-        String old = prefs.getString("history", "");
+        String old = getSecureValue("history");
         if (!old.isEmpty()) addMessage("SYSTEM", "स्थानीय चैट इतिहास उपलब्ध है।");
     }
 
@@ -215,6 +215,77 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private static final String LOCAL_DATA_KEY_ALIAS = "JARVIS_Local_Data_Key";
+
+    private SecretKey getOrCreateKeystoreKey(String alias) throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        if (!keyStore.containsAlias(alias)) {
+            KeyGenerator generator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build());
+            generator.generateKey();
+        }
+        return (SecretKey) keyStore.getKey(alias, null);
+    }
+
+    private String encryptLocalValue(String value) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKeystoreKey(LOCAL_DATA_KEY_ALIAS));
+        byte[] iv = cipher.getIV();
+        byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        byte[] packed = new byte[1 + iv.length + encrypted.length];
+        packed[0] = (byte) iv.length;
+        System.arraycopy(iv, 0, packed, 1, iv.length);
+        System.arraycopy(encrypted, 0, packed, 1 + iv.length, encrypted.length);
+        return Base64.encodeToString(packed, Base64.NO_WRAP);
+    }
+
+    private String decryptLocalValue(String encoded) throws Exception {
+        byte[] packed = Base64.decode(encoded, Base64.NO_WRAP);
+        int ivLength = packed[0] & 0xff;
+        if (ivLength <= 0 || packed.length <= 1 + ivLength) return "";
+        byte[] iv = Arrays.copyOfRange(packed, 1, 1 + ivLength);
+        byte[] encrypted = Arrays.copyOfRange(packed, 1 + ivLength, packed.length);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(LOCAL_DATA_KEY_ALIAS),
+            new GCMParameterSpec(128, iv));
+        return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+    }
+
+    private String getSecureValue(String key) {
+        String encrypted = prefs.getString(key + "_enc", "");
+        if (!encrypted.isEmpty()) {
+            try {
+                return decryptLocalValue(encrypted);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+        // One-time migration of existing app-private plaintext values.
+        String legacy = prefs.getString(key, "");
+        if (!legacy.isEmpty() && setSecureValue(key, legacy)) {
+            prefs.edit().remove(key).apply();
+        }
+        return legacy;
+    }
+
+    private boolean setSecureValue(String key, String value) {
+        try {
+            String encrypted = encryptLocalValue(value);
+            prefs.edit().putString(key + "_enc", encrypted).remove(key).apply();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static final String API_KEY_ALIAS = "JARVIS_Backend_Api_Key";
 
     private boolean storeApiKey(String value) {
@@ -299,11 +370,11 @@ public class MainActivity extends Activity {
     }
 
     private void append(String key, String value) {
-        String old = prefs.getString(key, "");
-        prefs.edit().putString(key, old + (old.isEmpty() ? "" : "\n") + "• " + value).apply();
+        String old = getSecureValue(key);
+        setSecureValue(key, old + (old.isEmpty() ? "" : "\n") + "• " + value);
     }
     private String readSaved(String key) {
-        String value = prefs.getString(key, "");
+        String value = getSecureValue(key);
         return value.isEmpty() ? "अभी कोई रिकॉर्ड नहीं है।" : value;
     }
     private void showSaved(String key) {
@@ -311,8 +382,8 @@ public class MainActivity extends Activity {
             .setMessage(readSaved(key)).setPositiveButton("ठीक है", null).show();
     }
     private void saveHistory(String line) {
-        String old = prefs.getString("history", "");
-        prefs.edit().putString("history", old + line + "\n---\n").apply();
+        String old = getSecureValue("history");
+        setSecureValue("history", old + line + "\n---\n");
     }
     private void startVoice() {
         try {
