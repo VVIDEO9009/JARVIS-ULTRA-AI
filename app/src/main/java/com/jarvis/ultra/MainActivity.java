@@ -36,6 +36,8 @@ public class MainActivity extends Activity {
     private LinearLayout feed;
     private EditText input;
     private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private String pendingSpeech = "";
     private static final int SPEECH_REQUEST = 71;
     private android.content.SharedPreferences prefs;
     private Button wakeButton;
@@ -57,7 +59,25 @@ public class MainActivity extends Activity {
     }
 
     private void initializeMainUi() {
-        tts = new TextToSpeech(this, status -> {});
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                int languageResult = tts.setLanguage(new Locale("hi", "IN"));
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA
+                        || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.getDefault());
+                }
+                tts.setSpeechRate(prefs.getFloat("speech_rate", 1.0f));
+                ttsReady = true;
+                if (prefs.getBoolean("voice_enabled", true) && !pendingSpeech.isEmpty()) {
+                    String queued = pendingSpeech;
+                    pendingSpeech = "";
+                    speakText(queued);
+                }
+            } else {
+                ttsReady = false;
+                addMessage("SYSTEM", "फोन का Text-to-Speech इंजन उपलब्ध नहीं है। Android Text-to-Speech सेटिंग जाँचें।");
+            }
+        });
         buildUi();
         addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। सर्वर जोड़ने के लिए ‘सर्वर’ बटन दबाएँ।");
         String old = getSecureValue("history");
@@ -122,6 +142,7 @@ public class MainActivity extends Activity {
     private void sendMessage() {
         String q = input.getText().toString().trim(); if (q.isEmpty()) return;
         input.setText(""); addMessage("YOU", q);
+        if (handleVoiceControlCommand(q)) return;
         if (PhoneAutomation.handle(this, q, answer -> showReply(answer, q))) return;
         if (isTrainStatusQuery(q)) { fetchTrainStatus(q); return; }
         if (isLocalCommand(q)) {
@@ -310,7 +331,44 @@ public class MainActivity extends Activity {
     private void showReply(String answer, String question) {
         addMessage("JARVIS", answer);
         saveHistory("YOU: " + question + "\nJARVIS: " + answer);
-        if (tts != null) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply");
+        speakText(answer);
+    }
+
+    private void speakText(String text) {
+        if (text == null || text.trim().isEmpty()
+                || !prefs.getBoolean("voice_enabled", true)) return;
+        if (tts == null || !ttsReady) {
+            pendingSpeech = text;
+            return;
+        }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply");
+    }
+
+    private boolean handleVoiceControlCommand(String query) {
+        String command = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (command.equals("चुप हो जाओ") || command.equals("बोलना बंद करो")
+                || command.equals("रुको") || command.equals("stop speaking")
+                || command.equals("stop talking")) {
+            pendingSpeech = "";
+            if (tts != null) tts.stop();
+            addMessage("JARVIS", "ठीक है, मैं बोलना रोक रहा हूँ।");
+            return true;
+        }
+        if (command.equals("आवाज़ बंद करो") || command.equals("आवाज बंद करो")
+                || command.equals("voice off") || command.equals("बोलना बंद")) {
+            pendingSpeech = "";
+            prefs.edit().putBoolean("voice_enabled", false).apply();
+            if (tts != null) tts.stop();
+            addMessage("JARVIS", "Voice जवाब बंद कर दिए हैं। स्क्रीन पर जवाब दिखते रहेंगे।");
+            return true;
+        }
+        if (command.equals("आवाज़ चालू करो") || command.equals("आवाज चालू करो")
+                || command.equals("voice on") || command.equals("बोलकर जवाब दो")) {
+            prefs.edit().putBoolean("voice_enabled", true).apply();
+            showReply("ठीक है, अब मैं जवाब आवाज़ में भी दूँगा।", query);
+            return true;
+        }
+        return false;
     }
 
     private String sendChatToBackend(String baseUrl, String message) throws Exception {
