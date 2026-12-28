@@ -1,6 +1,6 @@
 package com.jarvis.ultra;
 
-import android.app.Activity;
+import androidx.fragment.app.FragmentActivity;
 import android.os.Bundle;
 import android.net.Uri;
 import android.speech.RecognizerIntent;
@@ -32,7 +32,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-public class MainActivity extends Activity {
+public class MainActivity extends FragmentActivity {
     private LinearLayout feed;
     private EditText input;
     private TextToSpeech tts;
@@ -630,6 +630,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        AppLockGate.enforce(this);
         updateWakeButton();
     }
 
