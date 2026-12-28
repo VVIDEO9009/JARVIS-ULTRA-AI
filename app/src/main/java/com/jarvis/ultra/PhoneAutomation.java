@@ -1,6 +1,5 @@
 package com.jarvis.ultra;
 
-import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
 import android.media.AudioManager;
 import android.provider.AlarmClock;
@@ -9,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
-import android.widget.Toast;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -17,7 +15,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class PhoneAutomation {
-
     private PhoneAutomation() {}
 
     public static boolean handle(Activity activity, String raw, Consumer<String> reply) {
@@ -29,11 +26,36 @@ public final class PhoneAutomation {
             q.contains("enable phone control") || q.contains("automation setup")) {
             new android.app.AlertDialog.Builder(activity)
                 .setTitle("JARVIS फोन नियंत्रण")
-                .setMessage("फोन के Back, Home, Recent Apps और स्क्रॉल नियंत्रण के लिए Android की Accessibility अनुमति चाहिए। अनुमति देने पर भी JARVIS केवल आपके स्पष्ट वॉइस कमांड पर काम करेगा।")
+                .setMessage("JARVIS को स्क्रीन पर दिख रहे UI controls पर काम करने के लिए Android Accessibility अनुमति चाहिए। स्क्रीन का टेक्स्ट आपके फोन पर ही प्रोसेस होगा; इसे JARVIS सर्वर पर नहीं भेजा जाएगा।")
                 .setPositiveButton("सेटिंग खोलें", (d, w) ->
                     activity.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNegativeButton("अभी नहीं", null).show();
-            reply.accept("Android Accessibility सेटिंग खुलने पर ‘JARVIS फोन नियंत्रण’ को आप स्वयं चालू करें।");
+            reply.accept("Android Accessibility सेटिंग में ‘JARVIS फोन नियंत्रण’ को आप स्वयं चालू करें।");
+            return true;
+        }
+
+        Matcher tap = Pattern.compile("^(?:दबाओ|टैप करो|टैप|tap|click|press)\\s+(.+)$").matcher(q);
+        if (tap.matches()) {
+            String target = tap.group(1).trim();
+            if (isSensitiveTarget(target)) {
+                reply.accept("यह संवेदनशील बटन है। सुरक्षा के लिए JARVIS इसे अपने-आप नहीं दबाएगा। आप स्क्रीन पर खुद पुष्टि करें।");
+                return true;
+            }
+            if (!requireAccessibility(activity, reply)) return true;
+            boolean done = JarvisAccessibilityService.clickVisibleText(target);
+            reply.accept(done ? "स्क्रीन पर ‘" + target + "’ चुना है।" :
+                "‘" + target + "’ नाम का क्लिक करने योग्य कंट्रोल अभी नहीं मिला।");
+            return true;
+        }
+
+        Matcher type = Pattern.compile("^(?:लिखो|टाइप करो|type|enter text)\\s+(.+)$").matcher(q);
+        if (type.matches()) {
+            if (!requireAccessibility(activity, reply)) return true;
+            String value = raw.trim().replaceFirst("(?i)^(jarvis|जार्विस)[, ]*", "")
+                .replaceFirst("^(लिखो|टाइप करो|type|enter text)\\s+", "");
+            boolean done = JarvisAccessibilityService.typeIntoFocusedField(value);
+            reply.accept(done ? "चुने हुए टेक्स्ट फ़ील्ड में लिख दिया है। भेजने या सेव करने का अंतिम बटन आप स्वयं दबाएँ।" :
+                "अभी कोई सुरक्षित editable फ़ील्ड चुना नहीं है। पासवर्ड, OTP और PIN फ़ील्ड में टाइपिंग बंद है।");
             return true;
         }
 
@@ -43,16 +65,13 @@ public final class PhoneAutomation {
         else if (q.contains("हाल के ऐप") || q.contains("recent apps") || q.contains("रीसेंट")) action = "recents";
         else if (q.contains("नोटिफिकेशन") || q.contains("सूचना पैनल")) action = "notifications";
         else if (q.contains("क्विक सेटिंग") || q.contains("quick settings")) action = "quick_settings";
-        else if (q.contains("नीचे स्क्रॉल") || q.contains("scroll down")) action = "scroll_down";
-        else if (q.contains("ऊपर स्क्रॉल") || q.contains("scroll up")) action = "scroll_up";
+        else if (q.contains("नीचे स्क्रॉल") || q.contains("scroll down") || q.contains("नीचे स्वाइप")) action = "scroll_down";
+        else if (q.contains("ऊपर स्क्रॉल") || q.contains("scroll up") || q.contains("ऊपर स्वाइप")) action = "scroll_up";
 
         if (action != null) {
-            if (!isAccessibilityEnabled(activity)) {
-                reply.accept("पहले ‘फोन कंट्रोल चालू’ बोलकर Android Accessibility अनुमति चालू करें।");
-                return true;
-            }
+            if (!requireAccessibility(activity, reply)) return true;
             if (!JarvisAccessibilityService.performCommand(action)) {
-                reply.accept("फोन नियंत्रण सेवा अभी सक्रिय नहीं है। Accessibility अनुमति बंद करके फिर चालू करें।");
+                reply.accept("यह कंट्रोल अभी इस स्क्रीन या Android संस्करण पर उपलब्ध नहीं है।");
                 return true;
             }
             reply.accept("ठीक है, फोन पर " + hindiAction(action) + " कमांड चला दिया है।");
@@ -63,10 +82,7 @@ public final class PhoneAutomation {
         else if (q.contains("पावर मेन्यू") || q.contains("power menu")) action = "power";
         else if (q.contains("स्प्लिट स्क्रीन") || q.contains("split screen")) action = "split_screen";
         if (action != null) {
-            if (!isAccessibilityEnabled(activity)) {
-                reply.accept("पहले ‘फोन कंट्रोल चालू’ बोलकर Android Accessibility अनुमति चालू करें।");
-                return true;
-            }
+            if (!requireAccessibility(activity, reply)) return true;
             if (!JarvisAccessibilityService.performCommand(action)) {
                 reply.accept("यह नियंत्रण इस Android संस्करण पर उपलब्ध नहीं है।");
                 return true;
@@ -179,6 +195,22 @@ public final class PhoneAutomation {
             }
             return true;
         }
+        return false;
+    }
+
+    private static boolean requireAccessibility(Activity activity, Consumer<String> reply) {
+        if (isAccessibilityEnabled(activity)) return true;
+        reply.accept("पहले ‘फोन कंट्रोल चालू’ बोलकर Android Accessibility अनुमति चालू करें।");
+        return false;
+    }
+
+    private static boolean isSensitiveTarget(String target) {
+        String t = target.toLowerCase(Locale.ROOT);
+        String[] blocked = {"pay", "payment", "भुगतान", "भेजें", "send", "submit",
+            "confirm", "पुष्टि", "delete", "हटाएं", "मिटाएं", "buy", "purchase",
+            "खरीद", "allow", "अनुमति", "install", "uninstall", "otp", "पासवर्ड",
+            "password", "pin", "transfer", "ट्रांसफर", "call", "कॉल"};
+        for (String word : blocked) if (t.contains(word)) return true;
         return false;
     }
 
