@@ -1,7 +1,7 @@
 package com.jarvis.ultra;
 
 import android.Manifest;
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -26,7 +26,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class FaceCameraActivity extends Activity {
+public class FaceCameraActivity extends ComponentActivity {
     private static final int CAMERA_PERMISSION = 601;
     private PreviewView previewView;
     private TextView status;
