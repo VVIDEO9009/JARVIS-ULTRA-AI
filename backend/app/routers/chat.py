@@ -4,13 +4,20 @@ import re
 import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from typing import Literal
 
 router = APIRouter(tags=["chat"])
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     user_id: str = Field(default="local-user", min_length=1, max_length=128)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=16)
 
 
 def _gemini_text(data: dict) -> str:
@@ -41,8 +48,12 @@ async def chat(req: ChatRequest):
         if not model:
             return {"reply": "Ollama model सेट नहीं है। Backend में OLLAMA_MODEL भरें।",
                     "provider": "ollama", "paid_usage": False}
-        payload = {"model": model, "messages": [{"role": "user", "content": req.message}],
-                   "stream": False}
+        messages = [
+            {"role": turn.role, "content": turn.content}
+            for turn in req.history[-16:]
+        ]
+        messages.append({"role": "user", "content": req.message})
+        payload = {"model": model, "messages": messages, "stream": False}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
                 response = await client.post(f"{base_url}/api/chat", json=payload)
@@ -67,11 +78,19 @@ async def chat(req: ChatRequest):
                     "provider": "gemini", "billing": "not_called"}
 
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        contents = [
+            {
+                "role": "model" if turn.role == "assistant" else "user",
+                "parts": [{"text": turn.content}],
+            }
+            for turn in req.history[-16:]
+        ]
+        contents.append({"role": "user", "parts": [{"text": req.message}]})
         payload = {
             "systemInstruction": {
-                "parts": [{"text": "You are JARVIS ULTRA AI. Reply helpfully and clearly. Use Hindi when the user writes Hindi; otherwise follow the user's language. Never claim to have performed actions you did not perform."}]
+                "parts": [{"text": "You are JARVIS ULTRA AI. Reply helpfully and clearly. Use Hindi when the user writes Hindi; otherwise follow the user's language. Use the supplied conversation history for context. Never claim to have performed actions you did not perform."}]
             },
-            "contents": [{"role": "user", "parts": [{"text": req.message}]}],
+            "contents": contents,
             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 1024},
         }
         try:
