@@ -52,22 +52,35 @@ public class FeatureActivity extends Activity {
         buildUi();
     }
 
+    private android.graphics.drawable.GradientDrawable rounded(int color, int radiusDp, int stroke) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radiusDp * getResources().getDisplayMetrics().density);
+        if (stroke != Color.TRANSPARENT) d.setStroke((int)getResources().getDisplayMetrics().density, stroke);
+        return d;
+    }
+
     private TextView text(String value, int size) {
         TextView t = new TextView(this);
         t.setText(value); t.setTextColor(Color.WHITE); t.setTextSize(size);
-        t.setPadding(8, 10, 8, 10);
+        t.setPadding(14, 12, 14, 12);
+        t.setBackground(rounded(Color.rgb(15, 29, 47), 15, Color.rgb(30, 66, 92)));
         return t;
     }
 
     private EditText field(String hint) {
         EditText e = new EditText(this);
-        e.setHint(hint); e.setTextColor(Color.WHITE); e.setHintTextColor(Color.LTGRAY);
-        e.setPadding(12, 8, 12, 8);
+        e.setHint(hint); e.setTextColor(Color.WHITE); e.setHintTextColor(Color.rgb(139, 160, 181));
+        e.setTextSize(14); e.setPadding(14, 10, 14, 10);
+        e.setBackground(rounded(Color.rgb(11, 22, 37), 14, Color.rgb(42, 86, 112)));
         return e;
     }
 
     private Button button(String title, Runnable action) {
-        Button b = new Button(this); b.setText(title);
+        Button b = new Button(this);
+        b.setText(title); b.setTextColor(Color.WHITE); b.setTextSize(13);
+        b.setAllCaps(false); b.setPadding(12, 8, 12, 8);
+        b.setBackground(rounded(Color.rgb(14, 91, 126), 15, Color.rgb(54, 166, 205)));
         b.setOnClickListener(v -> action.run());
         return b;
     }
@@ -75,11 +88,12 @@ public class FeatureActivity extends Activity {
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this); content.setOrientation(1);
-        content.setPadding(16, 16, 16, 20); content.setBackgroundColor(Color.rgb(7,17,31));
+        content.setPadding(16, 16, 16, 24); content.setBackgroundColor(Color.rgb(7,13,25));
         scroll.addView(content);
         TextView title = text("JARVIS  //  ADVANCED TOOLS", 22);
-        title.setGravity(Gravity.CENTER); content.addView(title);
-        content.addView(text("इन टूल्स के लिए Server URL और Device Token पहले सेव होना चाहिए।", 13));
+        title.setGravity(Gravity.CENTER); title.setTextColor(Color.rgb(112, 222, 255));
+        content.addView(title);
+        content.addView(text("आपके स्मार्ट असिस्टेंट के सभी टूल्स एक जगह। कुछ टूल्स के लिए Server URL और Device Token चाहिए।", 13));
 
         content.addView(text("🛡 सुरक्षा केंद्र", 18));
         content.addView(text("फोन और JARVIS की अनुमति/सुरक्षा स्थिति देखें।", 12));
@@ -123,7 +137,7 @@ public class FeatureActivity extends Activity {
         content.addView(button("वीडियो का AI विश्लेषण करें", () -> pick(PICK_VIDEO, "video")));
 
         status = text("तैयार। कोई paid AI सेवा अपने-आप चालू नहीं होगी।", 14);
-        status.setBackgroundColor(Color.rgb(16,42,65));
+        status.setBackground(rounded(Color.rgb(13, 48, 69), 16, Color.rgb(39, 125, 157)));
         content.addView(status);
         content.addView(button("वापस चैट पर जाएँ", () -> finish()));
         setContentView(scroll);
