@@ -2,6 +2,7 @@ package com.jarvis.ultra;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
+import android.media.AudioManager;
 import android.provider.AlarmClock;
 import android.content.ComponentName;
 import android.content.Context;
@@ -16,8 +17,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class PhoneAutomation {
-    static final String ACTION_COMMAND = "com.jarvis.ultra.PHONE_COMMAND";
-    static final String EXTRA_COMMAND = "command";
 
     private PhoneAutomation() {}
 
@@ -52,11 +51,61 @@ public final class PhoneAutomation {
                 reply.accept("पहले ‘फोन कंट्रोल चालू’ बोलकर Android Accessibility अनुमति चालू करें।");
                 return true;
             }
-            Intent command = new Intent(ACTION_COMMAND);
-            command.setPackage(activity.getPackageName());
-            command.putExtra(EXTRA_COMMAND, action);
-            activity.sendBroadcast(command);
-            reply.accept("ठीक है, फोन पर " + hindiAction(action) + " कमांड भेज दिया है।");
+            if (!JarvisAccessibilityService.performCommand(action)) {
+                reply.accept("फोन नियंत्रण सेवा अभी सक्रिय नहीं है। Accessibility अनुमति बंद करके फिर चालू करें।");
+                return true;
+            }
+            reply.accept("ठीक है, फोन पर " + hindiAction(action) + " कमांड चला दिया है।");
+            return true;
+        }
+
+        if (q.contains("वॉल्यूम बढ़ाओ") || q.contains("आवाज़ बढ़ाओ") || q.contains("volume up")) {
+            AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+            reply.accept("मीडिया वॉल्यूम बढ़ा दिया है।");
+            return true;
+        }
+        if (q.contains("वॉल्यूम कम") || q.contains("आवाज़ कम") || q.contains("volume down")) {
+            AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+            reply.accept("मीडिया वॉल्यूम कम कर दिया है।");
+            return true;
+        }
+        if (q.contains("म्यूट") || q.equals("mute")) {
+            AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI);
+            reply.accept("मीडिया आवाज़ म्यूट कर दी है।");
+            return true;
+        }
+        if (q.contains("वाईफाई सेटिंग") || q.contains("wi-fi settings") || q.contains("wifi settings")) {
+            activity.startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+            reply.accept("Wi-Fi सेटिंग खोल दी है। नेटवर्क आप स्वयं चुनें।");
+            return true;
+        }
+        if (q.contains("ब्लूटूथ सेटिंग") || q.contains("bluetooth settings")) {
+            activity.startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+            reply.accept("Bluetooth सेटिंग खोल दी है। डिवाइस आप स्वयं चुनें।");
+            return true;
+        }
+        if (q.startsWith("एसएमएस लिखो") || q.startsWith("संदेश लिखो") || q.startsWith("sms ")) {
+            Matcher sms = Pattern.compile("(?:\\\\+?91[- ]?)?[6-9][0-9 -]{8,13}").matcher(q);
+            if (!sms.find()) {
+                reply.accept("नंबर और संदेश बताइए। उदाहरण: SMS लिखो 9876543210 नमस्ते।");
+                return true;
+            }
+            String number = sms.group().replaceAll("[^0-9+]", "");
+            String body = (q.substring(0, sms.start()) + " " + q.substring(sms.end()))
+                .replaceFirst("^(एसएमएस लिखो|संदेश लिखो|sms)\\\\s*", "").trim();
+            if (body.isEmpty()) {
+                reply.accept("संदेश का टेक्स्ट भी बताइए।");
+                return true;
+            }
+            Intent compose = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number));
+            compose.putExtra("sms_body", body);
+            try {
+                activity.startActivity(compose);
+                reply.accept("SMS लिखने की स्क्रीन खुल गई है। प्राप्तकर्ता और संदेश जाँचकर खुद भेजें।");
+            } catch (Exception e) { reply.accept("SMS ऐप नहीं खुल पाया।"); }
             return true;
         }
 
