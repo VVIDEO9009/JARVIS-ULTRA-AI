@@ -22,7 +22,8 @@ public final class PhoneAutomation {
     private PhoneAutomation() {}
 
     public static boolean handle(Activity activity, String raw, Consumer<String> reply) {
-        String q = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        String q = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)
+            .replaceFirst("^(jarvis|जार्विस)[, ]*", "");
         if (q.isEmpty()) return false;
 
         if (q.contains("फोन कंट्रोल चालू") || q.contains("फोन ऑटोमेशन सेट") ||
