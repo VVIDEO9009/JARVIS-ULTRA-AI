@@ -1,7 +1,10 @@
 package com.jarvis.ultra;
 
 import android.accessibilityservice.AccessibilityService;
+import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.List;
+import java.util.Locale;
 
 public class JarvisAccessibilityService extends AccessibilityService {
     private static JarvisAccessibilityService activeInstance;
@@ -15,47 +18,47 @@ public class JarvisAccessibilityService extends AccessibilityService {
         JarvisAccessibilityService service = activeInstance;
         if (service == null || command == null) return false;
         switch (command) {
-            case "back": service.performGlobalAction(GLOBAL_ACTION_BACK); return true;
-            case "home": service.performGlobalAction(GLOBAL_ACTION_HOME); return true;
-            case "recents": service.performGlobalAction(GLOBAL_ACTION_RECENTS); return true;
-            case "notifications": service.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); return true;
-            case "quick_settings": service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); return true;
-            case "scroll_down": service.scrollActiveWindow(true); return true;
-            case "scroll_up": service.scrollActiveWindow(false); return true;
+            case "back": return service.performGlobalAction(GLOBAL_ACTION_BACK);
+            case "home": return service.performGlobalAction(GLOBAL_ACTION_HOME);
+            case "recents": return service.performGlobalAction(GLOBAL_ACTION_RECENTS);
+            case "notifications": return service.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+            case "quick_settings": return service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+            case "scroll_down": return service.scrollActiveWindow(true);
+            case "scroll_up": return service.scrollActiveWindow(false);
             case "lock":
-                if (android.os.Build.VERSION.SDK_INT >= 28) {
-                    service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN); return true;
-                }
-                return false;
-            case "power": service.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG); return true;
+                return android.os.Build.VERSION.SDK_INT >= 28 &&
+                    service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+            case "power": return service.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
             case "split_screen":
-                if (android.os.Build.VERSION.SDK_INT >= 24) {
-                    service.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); return true;
-                }
-                return false;
+                return android.os.Build.VERSION.SDK_INT >= 24 &&
+                    service.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
             default: return false;
         }
     }
 
-    private void scrollActiveWindow(boolean forward) {
+    public static boolean clickVisibleText(String label) {
+        JarvisAccessibilityService service = activeInstance;
+        return service != null && label != null && !label.trim().isEmpty()
+            && service.clickTextOnScreen(label.trim());
+    }
+
+    public static boolean typeIntoFocusedField(String value) {
+        JarvisAccessibilityService service = activeInstance;
+        return service != null && value != null && service.typeIntoFocusedNode(value);
+    }
+
+    private boolean scrollActiveWindow(boolean forward) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
-        try {
-            if (!scrollNode(root, forward)) {
-                android.widget.Toast.makeText(this, "स्क्रॉल करने योग्य स्क्रीन नहीं मिली", android.widget.Toast.LENGTH_SHORT).show();
-            }
-        } finally {
-            root.recycle();
-        }
+        if (root == null) return false;
+        try { return scrollNode(root, forward); }
+        finally { root.recycle(); }
     }
 
     private boolean scrollNode(AccessibilityNodeInfo node, boolean forward) {
         if (node == null) return false;
-        if (node.isScrollable()) {
-            return node.performAction(forward
-                ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
-        }
+        if (node.isScrollable() && node.performAction(forward
+            ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
@@ -67,8 +70,57 @@ public class JarvisAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    @Override public void onAccessibilityEvent(android.view.accessibility.AccessibilityEvent event) { }
+    private boolean clickTextOnScreen(String label) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        try {
+            List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(label);
+            if (matches == null) return false;
+            for (AccessibilityNodeInfo match : matches) {
+                if (match == null) continue;
+                AccessibilityNodeInfo current = match;
+                boolean owned = false;
+                for (int depth = 0; current != null && depth < 6; depth++) {
+                    if (current.isClickable() &&
+                        current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        if (owned) current.recycle();
+                        match.recycle();
+                        return true;
+                    }
+                    AccessibilityNodeInfo parent = current.getParent();
+                    if (owned) current.recycle();
+                    current = parent;
+                    owned = true;
+                }
+                if (owned && current != null) current.recycle();
+                match.recycle();
+            }
+            return false;
+        } finally { root.recycle(); }
+    }
 
+    private boolean typeIntoFocusedNode(String value) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo focused = null;
+        try {
+            focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (focused == null || focused.isPassword() || !focused.isEditable()) return false;
+            CharSequence hint = android.os.Build.VERSION.SDK_INT >= 26 ? focused.getHintText() : null;
+            String hintText = hint == null ? "" : hint.toString().toLowerCase(Locale.ROOT);
+            if (hintText.contains("password") || hintText.contains("पासवर्ड") ||
+                hintText.contains("otp") || hintText.contains("pin") ||
+                hintText.contains("ओटीपी")) return false;
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+            return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        } finally {
+            if (focused != null) focused.recycle();
+            root.recycle();
+        }
+    }
+
+    @Override public void onAccessibilityEvent(android.view.accessibility.AccessibilityEvent event) { }
     @Override public void onInterrupt() { }
 
     @Override public void onDestroy() {
