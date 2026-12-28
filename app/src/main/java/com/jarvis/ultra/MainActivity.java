@@ -201,7 +201,7 @@ public class MainActivity extends Activity {
     }
 
     private void addMessage(String who, String msg) {
-        TextView t = label(who + "\\n" + msg, 14);
+        TextView t = label(who + "\n" + msg, 14);
         t.setAutoLinkMask(android.text.util.Linkify.WEB_URLS);
         t.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         boolean jarvis = who.equals("JARVIS");
