@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
         String q = input.getText().toString().trim(); if (q.isEmpty()) return;
         input.setText(""); addMessage("YOU", q);
         if (handleVoiceControlCommand(q)) return;
+        if (handleNavigationCommand(q)) return;
         if (PhoneAutomation.handle(this, q, answer -> showReply(answer, q))) return;
         if (isTrainStatusQuery(q)) { fetchTrainStatus(q); return; }
         if (isLocalCommand(q)) {
@@ -172,6 +173,86 @@ public class MainActivity extends Activity {
 
     // Use WebView's real browser request context for Loko's permitted mobile-app API.
     // Never spoof a browser Origin/User-Agent from native Java networking.
+    private boolean handleNavigationCommand(String query) {
+        String command = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+
+        if (command.contains("कैमरा खोल") || command.contains("कैमरा चालू")
+                || command.contains("face scan") || command.contains("face camera")
+                || command.contains("चेहरा स्कैन") || command.contains("open camera")) {
+            showReply("फ्रंट कैमरा और Face Detection खोल रहा हूँ। कैमरा अनुमति माँगी जा सकती है।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, FaceCameraActivity.class)), 350);
+            return true;
+        }
+        if (command.contains("security center") || command.contains("सिक्योरिटी सेंटर")
+                || command.contains("सुरक्षा केंद्र") || command.contains("सिक्योरिटी खोल")) {
+            showReply("Security Center खोल रहा हूँ।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, SecurityCenterActivity.class)), 250);
+            return true;
+        }
+        if (command.contains("reminder") || command.contains("रिमाइंडर")
+                || command.contains("याद दिलाने")) {
+            showReply("Reminders और दूसरे Tools खोल रहा हूँ।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, FeatureActivity.class)), 250);
+            return true;
+        }
+        if (command.contains("tools") || command.contains("टूल्स")
+                || command.contains("सभी फीचर") || command.contains("सभी फीचर्स")) {
+            showReply("JARVIS Tools खोल रहा हूँ।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, FeatureActivity.class)), 250);
+            return true;
+        }
+        if (command.contains("मेरी यादें") || command.contains("नोट्स खोल")
+                || command.contains("notes") || command.contains("open notes")
+                || command.contains("मेरे नोट")) {
+            showReply("आपकी सेव की हुई यादें खोल रहा हूँ।", query);
+            showSaved("notes");
+            return true;
+        }
+        if (command.contains("मेरे काम") || command.contains("काम खोल")
+                || command.contains("मेरे टास्क") || command.contains("tasks")
+                || command.contains("open tasks")) {
+            showReply("आपके सेव किए हुए काम खोल रहा हूँ।", query);
+            showSaved("tasks");
+            return true;
+        }
+        if (command.contains("wake word बंद") || command.contains("वेक वर्ड बंद")
+                || command.contains("wake off") || command.contains("sleep mode")) {
+            if (prefs.getBoolean("wake_enabled", false)) {
+                toggleWakeWord();
+                showReply("Wake Word बंद कर दिया है। Voice बटन से आप फिर भी मुझसे बात कर सकते हैं।", query);
+            } else {
+                showReply("Wake Word पहले से बंद है। Voice बटन से कमांड दे सकते हैं।", query);
+            }
+            return true;
+        }
+        if (command.contains("wake word चालू") || command.contains("वेक वर्ड चालू")
+                || command.contains("wake on") || command.contains("जार्विस जागो")
+                || command.contains("jarvis wake up")) {
+            if (prefs.getBoolean("wake_enabled", false)) {
+                showReply("Wake Word पहले से चालू है।", query);
+            } else {
+                showReply("Wake Word चालू करने की प्रक्रिया शुरू कर रहा हूँ। Android अनुमति माँगी जा सकती है।", query);
+                new android.os.Handler(getMainLooper()).postDelayed(this::toggleWakeWord, 250);
+            }
+            return true;
+        }
+        if (command.equals("होम") || command.equals("होम स्क्रीन")
+                || command.contains("home screen") || command.contains("मुख्य स्क्रीन खोल")) {
+            showReply("आप JARVIS की मुख्य चैट स्क्रीन पर हैं।", query);
+            return true;
+        }
+        if ((command.contains("ट्रेन स्टेटस") || command.contains("train status")
+                || command.contains("ट्रेन की स्थिति")) && !isTrainStatusQuery(query)) {
+            showReply("लाइव ट्रेन स्टेटस के लिए पाँच अंकों का ट्रेन नंबर बोलिए। उदाहरण: ट्रेन 12345 का स्टेटस बताओ।", query);
+            return true;
+        }
+        return false;
+    }
+
     private boolean isTrainStatusQuery(String query) {
         String lower = query.toLowerCase(Locale.ROOT);
         boolean asksStatus = lower.contains("train") || lower.contains("ट्रेन")
