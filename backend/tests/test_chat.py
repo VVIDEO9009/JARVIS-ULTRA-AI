@@ -1,6 +1,10 @@
+import os
 import unittest
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
+from app.main import app
 from app.routers.chat import ChatRequest, chat
 
 
@@ -61,6 +65,27 @@ class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reply"], "Namaste, JARVIS ready hai.")
         self.assertEqual(result["provider"], "ollama")
         self.assertIs(result["paid_usage"], False)
+
+
+class ApiSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_production_without_api_key_fails_closed(self):
+        with patch.dict(os.environ, {"APP_ENV": "production"}, clear=True):
+            response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 503)
+
+    def test_configured_api_key_is_required(self):
+        env = {"APP_ENV": "production", "JARVIS_API_KEY": "test-secret-key"}
+        with patch.dict(os.environ, env, clear=True):
+            denied = self.client.get("/api/health")
+            allowed = self.client.get(
+                "/api/health",
+                headers={"X-Jarvis-Key": "test-secret-key"},
+            )
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
 
 
 if __name__ == "__main__":
