@@ -10,7 +10,6 @@ import android.view.Gravity;
 import android.widget.*;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.webkit.JavascriptInterface;
 import android.view.ViewGroup;
 import org.json.JSONObject;
 import java.util.*;
@@ -152,7 +151,7 @@ public class MainActivity extends Activity {
     }
 
     private void fetchTrainStatus(String query) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query);
         if (!matcher.find()) return;
         String trainNumber = matcher.group();
         Calendar journeyDate = Calendar.getInstance();
@@ -161,84 +160,125 @@ public class MainActivity extends Activity {
         else if (lower.contains("कल") || lower.contains("yesterday")) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
         String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(journeyDate.getTime());
         addMessage("SYSTEM", "ट्रेन " + trainNumber + " का ताज़ा रनिंग स्टेटस प्राप्त किया जा रहा है…");
+
         WebView webView = new WebView(this);
         webView.getSettings().setJavaScriptEnabled(true);
+        webView.getSettings().setAllowFileAccess(false);
+        webView.getSettings().setAllowContentAccess(false);
         webView.setWebViewClient(new WebViewClient());
-        webView.addJavascriptInterface(new TrainStatusBridge(webView, trainNumber, query), "JarvisBridge");
         addContentView(webView, new ViewGroup.LayoutParams(1, 1));
+
+        // The page stores the fetch result as inert text. Native code reads it with
+        // evaluateJavascript; no JavaScript interface is exposed to page scripts.
         String html = "<!doctype html><html><body><script>"
             + "fetch('https://lokox.devh.in/api/v1/train/live/status',{method:'POST',"
             + "headers:{'Content-Type':'application/json'},"
             + "body:JSON.stringify({train_number:" + JSONObject.quote(trainNumber)
             + ",date:" + JSONObject.quote(date) + "})})"
-            + ".then(async r=>{const t=await r.text();JarvisBridge.onResult(JSON.stringify({http:r.status,body:t}));})"
-            + ".catch(e=>JarvisBridge.onResult(JSON.stringify({error:String(e)})));"
+            + ".then(async r=>{const t=await r.text();document.body.textContent=JSON.stringify({http:r.status,body:t});})"
+            + ".catch(e=>{document.body.textContent=JSON.stringify({error:String(e)});});"
             + "</script></body></html>";
         webView.loadDataWithBaseURL("https://appassets.androidplatform.net/", html,
             "text/html", "UTF-8", null);
+        new TrainStatusPoller(webView, trainNumber, query).start();
     }
 
-    private final class TrainStatusBridge {
+    private final class TrainStatusPoller implements Runnable {
         private final WebView webView;
         private final String trainNumber;
         private final String question;
-        TrainStatusBridge(WebView view, String number, String q) {
-            webView = view; trainNumber = number; question = q;
+        private final android.os.Handler handler = new android.os.Handler(getMainLooper());
+        private int attempts = 0;
+
+        TrainStatusPoller(WebView view, String number, String q) {
+            webView = view;
+            trainNumber = number;
+            question = q;
         }
-        @JavascriptInterface public void onResult(String raw) {
-            runOnUiThread(() -> {
-                String reply;
+
+        void start() { handler.postDelayed(this, 300); }
+
+        @Override public void run() {
+            if (isFinishing() || webView == null) return;
+            if (attempts++ >= 80) {
+                finish("ट्रेन " + trainNumber + " का लाइव डेटा समय पर नहीं मिला। कृपया दोबारा कोशिश करें या आधिकारिक NTES पर पुष्टि करें।");
+                return;
+            }
+            webView.evaluateJavascript("(function(){return document.body ? document.body.textContent : '';})()", value -> {
+                if (value == null || "null".equals(value)) {
+                    handler.postDelayed(this, 250);
+                    return;
+                }
                 try {
-                    JSONObject envelope = new JSONObject(raw);
-                    if (envelope.has("error")) throw new IllegalStateException(envelope.optString("error"));
-                    int http = envelope.optInt("http", 0);
-                    if (http < 200 || http >= 300) throw new IllegalStateException("API HTTP " + http);
-                    JSONObject data = new JSONObject(envelope.optString("body", "{}"));
-                    if (data.has("error") || data.has("detail"))
-                        throw new IllegalStateException(data.optString("error", data.optString("detail", "डेटा उपलब्ध नहीं")));
-                    String name = data.optString("train_name", "ट्रेन " + trainNumber);
-                    String status = data.optString("running_status", "unknown");
-                    String current = data.optString("curStn", "जानकारी उपलब्ध नहीं");
-                    int delay = data.optInt("delay", 0);
-                    StringBuilder out = new StringBuilder(name).append(" (").append(trainNumber).append(")। ");
-                    if ("running".equalsIgnoreCase(status)) out.append("ट्रेन चल रही है। ");
-                    else if ("end".equalsIgnoreCase(status)) out.append("ट्रेन अपनी यात्रा पूरी कर चुकी है। ");
-                    else if ("not_started".equalsIgnoreCase(status)) out.append("ट्रेन अभी शुरू नहीं हुई है। ");
-                    else if ("cancelled".equalsIgnoreCase(status)) out.append("ट्रेन रद्द दिखाई गई है। ");
-                    else out.append("स्थिति: ").append(status).append("। ");
-                    out.append("वर्तमान स्टेशन कोड: ").append(current).append("। ");
-                    if (delay > 0) out.append("लगभग ").append(delay).append(" मिनट की देरी। ");
-                    else out.append("दर्ज देरी: ").append(delay).append(" मिनट। ");
-                    String updated = data.optString("lastUpdated", "");
-                    if (!updated.isEmpty()) out.append("अंतिम अपडेट: ").append(updated).append("। ");
-                    org.json.JSONArray stops = data.optJSONArray("days_schedule");
-                    if (stops != null) {
-                        for (int i = 0; i < stops.length(); i++) {
-                            JSONObject stop = stops.optJSONObject(i);
-                            if (stop != null && !stop.optBoolean("departed", false)) {
-                                String next = stop.optString("station_code", "");
-                                if (!next.isEmpty()) out.append("अगला स्टेशन: ").append(next).append("। ");
-                                String eta = stop.optString("actual_arrival_time", "");
-                                if (eta.isEmpty() || "null".equals(eta)) eta = stop.optString("sch_arrival_time", "");
-                                if (!eta.isEmpty() && !"null".equals(eta)) out.append("अनुमानित आगमन: ").append(eta).append("। ");
-                                break;
-                            }
+                    Object decoded = new org.json.JSONTokener(value).nextValue();
+                    String raw = decoded instanceof String ? (String) decoded : "";
+                    if (raw == null || raw.isEmpty()) {
+                        handler.postDelayed(this, 250);
+                    } else {
+                        finish(parseTrainStatus(raw));
+                    }
+                } catch (Exception e) {
+                    handler.postDelayed(this, 250);
+                }
+            });
+        }
+
+        private String parseTrainStatus(String raw) {
+            try {
+                JSONObject envelope = new JSONObject(raw);
+                if (envelope.has("error")) throw new IllegalStateException(envelope.optString("error"));
+                int http = envelope.optInt("http", 0);
+                if (http < 200 || http >= 300) throw new IllegalStateException("API HTTP " + http);
+                JSONObject data = new JSONObject(envelope.optString("body", "{}"));
+                if (data.has("error") || data.has("detail"))
+                    throw new IllegalStateException(data.optString("error", data.optString("detail", "डेटा उपलब्ध नहीं")));
+                String name = data.optString("train_name", "ट्रेन " + trainNumber);
+                String status = data.optString("running_status", "unknown");
+                String current = data.optString("curStn", "जानकारी उपलब्ध नहीं");
+                int delay = data.optInt("delay", 0);
+                StringBuilder out = new StringBuilder(name).append(" (").append(trainNumber).append(")। ");
+                if ("running".equalsIgnoreCase(status)) out.append("ट्रेन चल रही है। ");
+                else if ("end".equalsIgnoreCase(status)) out.append("ट्रेन अपनी यात्रा पूरी कर चुकी है। ");
+                else if ("not_started".equalsIgnoreCase(status)) out.append("ट्रेन अभी शुरू नहीं हुई है। ");
+                else if ("cancelled".equalsIgnoreCase(status)) out.append("ट्रेन रद्द दिखाई गई है। ");
+                else out.append("स्थिति: ").append(status).append("। ");
+                out.append("वर्तमान स्टेशन कोड: ").append(current).append("। ");
+                if (delay > 0) out.append("लगभग ").append(delay).append(" मिनट की देरी। ");
+                else out.append("दर्ज देरी: ").append(delay).append(" मिनट। ");
+                String updated = data.optString("lastUpdated", "");
+                if (!updated.isEmpty()) out.append("अंतिम अपडेट: ").append(updated).append("। ");
+                org.json.JSONArray stops = data.optJSONArray("days_schedule");
+                if (stops != null) {
+                    for (int i = 0; i < stops.length(); i++) {
+                        JSONObject stop = stops.optJSONObject(i);
+                        if (stop != null && !stop.optBoolean("departed", false)) {
+                            String next = stop.optString("station_code", "");
+                            if (!next.isEmpty()) out.append("अगला स्टेशन: ").append(next).append("। ");
+                            String eta = stop.optString("actual_arrival_time", "");
+                            if (eta.isEmpty() || "null".equals(eta)) eta = stop.optString("sch_arrival_time", "");
+                            if (!eta.isEmpty() && !"null".equals(eta)) out.append("अनुमानित आगमन: ").append(eta).append("। ");
+                            break;
                         }
                     }
-                    out.append("Train data by Loko — https://loko.devh.in। ");
-                    out.append("यह स्वतंत्र रेल डेटा है, आधिकारिक रेलवे स्रोत नहीं। ज़रूरी यात्रा जानकारी NTES पर भी जाँचें।");
-                    reply = out.toString();
-                } catch (Exception e) {
-                    reply = "ट्रेन " + trainNumber + " का लाइव डेटा अभी नहीं मिला (" + e.getMessage()
-                        + ")। ट्रेन की शुरुआत की तारीख सही बताकर दोबारा पूछें, या आधिकारिक NTES पर पुष्टि करें।";
                 }
-                showReply(reply, question);
-                try {
-                    if (webView.getParent() instanceof ViewGroup)
-                        ((ViewGroup) webView.getParent()).removeView(webView);
-                    webView.destroy();
-                } catch (Exception ignored) {}
-            });
+                out.append("Train data by Loko — https://loko.devh.in। ");
+                out.append("यह स्वतंत्र रेल डेटा है, आधिकारिक रेलवे स्रोत नहीं। ज़रूरी यात्रा जानकारी NTES पर भी जाँचें।");
+                return out.toString();
+            } catch (Exception e) {
+                return "ट्रेन " + trainNumber + " का लाइव डेटा अभी नहीं मिला (" + e.getMessage()
+                    + ")। ट्रेन की शुरुआत की तारीख सही बताकर दोबारा पूछें, या आधिकारिक NTES पर पुष्टि करें।";
+            }
+        }
+
+        private void finish(String reply) {
+            handler.removeCallbacks(this);
+            showReply(reply, question);
+            try {
+                if (webView.getParent() instanceof ViewGroup)
+                    ((ViewGroup) webView.getParent()).removeView(webView);
+                webView.stopLoading();
+                webView.destroy();
+            } catch (Exception ignored) {}
         }
     }
 
