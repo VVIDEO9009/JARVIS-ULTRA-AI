@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
         String html = "<!doctype html><html><body><script>"
             + "fetch('https://lokox.devh.in/api/v1/train/live/status',{method:'POST',"
             + "headers:{'Content-Type':'application/json'},"
-            + "body:JSON.stringify({train_number:" + " + trainNumberValue + "
+            + "body:JSON.stringify({train_number:" + trainNumberValue
             + ",date:" + JSONObject.quote(date) + "})})"
             + ".then(async r=>{const t=await r.text();document.body.textContent=JSON.stringify({http:r.status,body:t});})"
             + ".catch(e=>{document.body.textContent=JSON.stringify({error:String(e)});});"
