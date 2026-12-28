@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import app, RATE_LIMITS, allow_request
 from app.routers.chat import ChatRequest, chat
 
 
@@ -86,6 +86,61 @@ class ApiSecurityTests(unittest.TestCase):
             )
         self.assertEqual(denied.status_code, 401)
         self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(allowed.headers.get("Cache-Control"), "no-store")
+
+    def test_per_device_token_maps_to_server_side_identity(self):
+        env = {
+            "APP_ENV": "production",
+            "JARVIS_DEVICE_TOKENS": '{"device-secret-1":"owner-device-1"}',
+        }
+        with patch.dict(os.environ, env, clear=True):
+            denied = self.client.get("/api/memory/owner-device-1")
+            allowed = self.client.get(
+                "/api/memory/owner-device-1",
+                headers={"X-Jarvis-Key": "device-secret-1"},
+            )
+            spoofed = self.client.get(
+                "/api/memory/another-user",
+                headers={"X-Jarvis-Key": "device-secret-1"},
+            )
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(spoofed.status_code, 403)
+
+    def test_client_cannot_read_another_users_reminders(self):
+        env = {
+            "APP_ENV": "production",
+            "JARVIS_DEVICE_TOKENS": '{"device-secret-1":"owner-device-1"}',
+        }
+        with patch.dict(os.environ, env, clear=True):
+            response = self.client.get(
+                "/api/reminders/victim",
+                headers={"X-Jarvis-Key": "device-secret-1"},
+            )
+        self.assertEqual(response.status_code, 403)
+
+    def test_rate_limits_chat_more_strictly_than_general_api(self):
+        RATE_LIMITS.clear()
+        now = 1000.0
+        for _ in range(20):
+            self.assertTrue(allow_request("192.0.2.10", "/api/chat", now))
+        self.assertFalse(allow_request("192.0.2.10", "/api/chat", now))
+        for _ in range(120):
+            self.assertTrue(allow_request("192.0.2.11", "/api/memory", now))
+        self.assertFalse(allow_request("192.0.2.11", "/api/memory", now))
+
+    def test_api_rejects_oversized_content_length(self):
+        env = {"APP_ENV": "production", "JARVIS_API_KEY": "test-secret-key"}
+        with patch.dict(os.environ, env, clear=True):
+            response = self.client.post(
+                "/api/chat",
+                headers={
+                    "X-Jarvis-Key": "test-secret-key",
+                    "Content-Length": str(33 * 1024 * 1024),
+                },
+            )
+        self.assertEqual(response.status_code, 413)
 
 
 if __name__ == "__main__":
