@@ -34,6 +34,7 @@ public class WakeWordService extends Service {
     private static final int NOTIFICATION_ID = 7401;
     private static final String MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip";
     private volatile boolean running = false;
+    private volatile boolean wakeTriggered = false;
     private AudioRecord recorder;
     private Model model;
     private Recognizer recognizer;
@@ -51,6 +52,7 @@ public class WakeWordService extends Service {
             return START_NOT_STICKY;
         }
         startForegroundSafely();
+        getSharedPreferences("jarvis_local", MODE_PRIVATE).edit().putBoolean("wake_enabled", true).apply();
         if (!running) {
             running = true;
             worker = new Thread(this::loadModelAndListen, "JarvisWakeWord");
@@ -211,6 +213,8 @@ public class WakeWordService extends Service {
     }
 
     private void triggerWake() {
+        wakeTriggered = true;
+        getSharedPreferences("jarvis_local", MODE_PRIVATE).edit().putBoolean("wake_enabled", true).apply();
         running = false;
         releaseAudio();
         Intent i = new Intent(this, MainActivity.class);
@@ -228,6 +232,7 @@ public class WakeWordService extends Service {
 
     private void stopListening() {
         running = false;
+        if (!wakeTriggered) getSharedPreferences("jarvis_local", MODE_PRIVATE).edit().putBoolean("wake_enabled", false).apply();
         releaseAudio();
         try { if (recognizer != null) recognizer.close(); } catch (Exception ignored) {}
         try { if (model != null) model.close(); } catch (Exception ignored) {}
