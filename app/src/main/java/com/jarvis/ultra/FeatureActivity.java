@@ -1,6 +1,6 @@
 package com.jarvis.ultra;
 
-import android.app.Activity;
+import androidx.fragment.app.FragmentActivity;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.Manifest;
@@ -33,7 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
-public class FeatureActivity extends Activity {
+public class FeatureActivity extends FragmentActivity {
     private static final int PICK_DOCUMENT = 81;
     private static final int PICK_IMAGE = 82;
     private static final int PICK_VIDEO = 83;
@@ -369,6 +369,11 @@ public class FeatureActivity extends Activity {
             } catch (Exception e) { setStatus("फाइल प्रोसेस नहीं हुई: " + e.getMessage()); }
             finally { if (c != null) c.disconnect(); }
         });
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        AppLockGate.enforce(this);
     }
 
     @Override protected void onDestroy() {

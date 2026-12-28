@@ -1,6 +1,6 @@
 package com.jarvis.ultra;
 
-import android.app.Activity;
+import androidx.fragment.app.FragmentActivity;
 import android.os.Bundle;
 import android.net.Uri;
 import android.speech.RecognizerIntent;
@@ -32,7 +32,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-public class MainActivity extends Activity {
+public class MainActivity extends FragmentActivity {
     private LinearLayout feed;
     private EditText input;
     private TextToSpeech tts;
@@ -57,7 +57,8 @@ public class MainActivity extends Activity {
         // If the user previously opted in, restore wake listening when JARVIS is opened.
         // Do not restart the microphone here when this launch is the wake-word handoff
         // to Android speech recognition; resumeWakeAfterCommand() handles that later.
-        if (!launchedByWakeWord && prefs.getBoolean("wake_enabled", false)) {
+        if (!launchedByWakeWord && prefs.getBoolean("wake_enabled", false)
+                && !AppLockGate.isEnabled(this)) {
             startWakeWordService();
         }
     }
@@ -630,7 +631,14 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        AppLockGate.enforce(this);
         updateWakeButton();
+    }
+
+    void onAppLockAuthenticated() {
+        if (prefs != null && prefs.getBoolean("wake_enabled", false)) {
+            startWakeWordService();
+        }
     }
 
     private void resumeWakeAfterCommand() {
