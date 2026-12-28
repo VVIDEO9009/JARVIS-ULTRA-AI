@@ -36,6 +36,8 @@ public class MainActivity extends Activity {
     private LinearLayout feed;
     private EditText input;
     private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private String pendingSpeech = "";
     private static final int SPEECH_REQUEST = 71;
     private android.content.SharedPreferences prefs;
     private Button wakeButton;
@@ -57,7 +59,25 @@ public class MainActivity extends Activity {
     }
 
     private void initializeMainUi() {
-        tts = new TextToSpeech(this, status -> {});
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                int languageResult = tts.setLanguage(new Locale("hi", "IN"));
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA
+                        || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.getDefault());
+                }
+                tts.setSpeechRate(prefs.getFloat("speech_rate", 1.0f));
+                ttsReady = true;
+                if (prefs.getBoolean("voice_enabled", true) && !pendingSpeech.isEmpty()) {
+                    String queued = pendingSpeech;
+                    pendingSpeech = "";
+                    speakText(queued);
+                }
+            } else {
+                ttsReady = false;
+                addMessage("SYSTEM", "फोन का Text-to-Speech इंजन उपलब्ध नहीं है। Android Text-to-Speech सेटिंग जाँचें।");
+            }
+        });
         buildUi();
         addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। सर्वर जोड़ने के लिए ‘सर्वर’ बटन दबाएँ।");
         String old = getSecureValue("history");
@@ -122,6 +142,8 @@ public class MainActivity extends Activity {
     private void sendMessage() {
         String q = input.getText().toString().trim(); if (q.isEmpty()) return;
         input.setText(""); addMessage("YOU", q);
+        if (handleVoiceControlCommand(q)) return;
+        if (handleNavigationCommand(q)) return;
         if (PhoneAutomation.handle(this, q, answer -> showReply(answer, q))) return;
         if (isTrainStatusQuery(q)) { fetchTrainStatus(q); return; }
         if (isLocalCommand(q)) {
@@ -151,6 +173,102 @@ public class MainActivity extends Activity {
 
     // Use WebView's real browser request context for Loko's permitted mobile-app API.
     // Never spoof a browser Origin/User-Agent from native Java networking.
+    private String normalizeVoiceCommand(String query) {
+        return query == null ? "" : query.toLowerCase(Locale.ROOT)
+            .replaceAll("[\\p{Punct}\\p{S}]+", " ")
+            .replaceAll("\\s+", " ").trim();
+    }
+
+    private boolean saysAny(String text, String... phrases) {
+        for (String phrase : phrases) {
+            if (text.contains(phrase)) return true;
+        }
+        return false;
+    }
+
+    // Free-first local intent understanding: accepts natural Hindi/English variants.
+    // Unrecognized requests continue to the configured assistant backend, if available.
+    private boolean handleNavigationCommand(String query) {
+        String command = normalizeVoiceCommand(query);
+
+        if (saysAny(command, "कैमरा", "camera", "face scan", "face camera",
+                "चेहरा स्कैन", "चेहरा देख", "फेस चेक", "selfie", "सेल्फी", "photo lo")) {
+            showReply("फ्रंट कैमरा और Face Detection खोल रहा हूँ। कैमरा अनुमति माँगी जा सकती है।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, FaceCameraActivity.class)), 350);
+            return true;
+        }
+        if (saysAny(command, "security center", "सिक्योरिटी", "सुरक्षा केंद्र",
+                "फोन की सुरक्षा", "security check", "सुरक्षा जांच", "permissions dikhao",
+                "अनुमति दिखा", "सुरक्षा सेटिंग")) {
+            showReply("Security Center खोल रहा हूँ।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, SecurityCenterActivity.class)), 250);
+            return true;
+        }
+        if (saysAny(command, "reminder", "रिमाइंडर", "याद दिलाने", "याद दिला",
+                "reminders dikhao", "रिमाइंडर दिखा", "reminder set", "मुझे याद रखना")) {
+            showReply("Reminders और दूसरे Tools खोल रहा हूँ। तारीख और समय की पुष्टि स्क्रीन पर करनी होगी।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, FeatureActivity.class)), 250);
+            return true;
+        }
+        if (saysAny(command, "tools", "टूल्स", "सभी फीचर", "सभी फीचर्स",
+                "और क्या कर सकते", "क्या क्या कर सकते", "features dikhao")) {
+            showReply("JARVIS Tools खोल रहा हूँ।", query);
+            new android.os.Handler(getMainLooper()).postDelayed(
+                () -> startActivity(new Intent(this, FeatureActivity.class)), 250);
+            return true;
+        }
+        if (saysAny(command, "मेरी यादें", "नोट्स", "notes", "मेरे नोट",
+                "याद किया था", "क्या याद है", "saved notes", "मेरी बातें")) {
+            showReply("आपकी सेव की हुई यादें खोल रहा हूँ।", query);
+            showSaved("notes");
+            return true;
+        }
+        if (saysAny(command, "मेरे काम", "काम खोल", "मेरे टास्क", "tasks",
+                "मेरे कार्य", "काम दिखा", "saved tasks", "task list")) {
+            showReply("आपके सेव किए हुए काम खोल रहा हूँ।", query);
+            showSaved("tasks");
+            return true;
+        }
+        if (saysAny(command, "wake word बंद", "वेक वर्ड बंद", "wake off",
+                "sleep mode", "जार्विस सो जाओ", "सो जाओ")) {
+            if (prefs.getBoolean("wake_enabled", false)) {
+                toggleWakeWord();
+                showReply("Wake Word बंद कर दिया है। Voice बटन से आप फिर भी मुझसे बात कर सकते हैं।", query);
+            } else {
+                showReply("Wake Word पहले से बंद है। Voice बटन से कमांड दे सकते हैं।", query);
+            }
+            return true;
+        }
+        if (saysAny(command, "wake word चालू", "वेक वर्ड चालू", "wake on",
+                "जार्विस जागो", "jarvis wake up", "हमेशा सुनो")) {
+            if (prefs.getBoolean("wake_enabled", false)) {
+                showReply("Wake Word पहले से चालू है।", query);
+            } else {
+                showReply("Wake Word चालू करने की प्रक्रिया शुरू कर रहा हूँ। Android अनुमति माँगी जा सकती है।", query);
+                new android.os.Handler(getMainLooper()).postDelayed(this::toggleWakeWord, 250);
+            }
+            return true;
+        }
+        if (command.equals("होम") || command.equals("होम स्क्रीन")
+                || saysAny(command, "home screen", "मुख्य स्क्रीन खोल", "वापस चैट")) {
+            showReply("आप JARVIS की मुख्य चैट स्क्रीन पर हैं।", query);
+            return true;
+        }
+        if (saysAny(command, "train status", "ट्रेन स्टेटस", "ट्रेन की स्थिति",
+                "ट्रेन का हाल", "रनिंग स्टेटस", "गाड़ी कहां है")) {
+            if (isTrainStatusQuery(query)) {
+                fetchTrainStatus(query);
+            } else {
+                showReply("लाइव ट्रेन स्टेटस के लिए पाँच अंकों का ट्रेन नंबर बोलिए। उदाहरण: ट्रेन 12345 का स्टेटस बताओ।", query);
+            }
+            return true;
+        }
+        return false;
+    }
+
     private boolean isTrainStatusQuery(String query) {
         String lower = query.toLowerCase(Locale.ROOT);
         boolean asksStatus = lower.contains("train") || lower.contains("ट्रेन")
@@ -310,7 +428,44 @@ public class MainActivity extends Activity {
     private void showReply(String answer, String question) {
         addMessage("JARVIS", answer);
         saveHistory("YOU: " + question + "\nJARVIS: " + answer);
-        if (tts != null) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply");
+        speakText(answer);
+    }
+
+    private void speakText(String text) {
+        if (text == null || text.trim().isEmpty()
+                || !prefs.getBoolean("voice_enabled", true)) return;
+        if (tts == null || !ttsReady) {
+            pendingSpeech = text;
+            return;
+        }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply");
+    }
+
+    private boolean handleVoiceControlCommand(String query) {
+        String command = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (command.equals("चुप हो जाओ") || command.equals("बोलना बंद करो")
+                || command.equals("रुको") || command.equals("stop speaking")
+                || command.equals("stop talking")) {
+            pendingSpeech = "";
+            if (tts != null) tts.stop();
+            addMessage("JARVIS", "ठीक है, मैं बोलना रोक रहा हूँ।");
+            return true;
+        }
+        if (command.equals("आवाज़ बंद करो") || command.equals("आवाज बंद करो")
+                || command.equals("voice off") || command.equals("बोलना बंद")) {
+            pendingSpeech = "";
+            prefs.edit().putBoolean("voice_enabled", false).apply();
+            if (tts != null) tts.stop();
+            addMessage("JARVIS", "Voice जवाब बंद कर दिए हैं। स्क्रीन पर जवाब दिखते रहेंगे।");
+            return true;
+        }
+        if (command.equals("आवाज़ चालू करो") || command.equals("आवाज चालू करो")
+                || command.equals("voice on") || command.equals("बोलकर जवाब दो")) {
+            prefs.edit().putBoolean("voice_enabled", true).apply();
+            showReply("ठीक है, अब मैं जवाब आवाज़ में भी दूँगा।", query);
+            return true;
+        }
+        return false;
     }
 
     private String sendChatToBackend(String baseUrl, String message) throws Exception {
