@@ -18,8 +18,8 @@ public final class PhoneAutomation {
     private PhoneAutomation() {}
 
     public static boolean handle(Activity activity, String raw, Consumer<String> reply) {
-        String q = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)
-            .replaceFirst("^(jarvis|जार्विस)[, ]*", "");
+        String commandText = stripWakeWord(raw == null ? "" : raw.trim());
+        String q = commandText.toLowerCase(Locale.ROOT);
         if (q.isEmpty()) return false;
 
         if (q.contains("फोन कंट्रोल चालू") || q.contains("फोन ऑटोमेशन सेट") ||
@@ -34,9 +34,8 @@ public final class PhoneAutomation {
             return true;
         }
 
-        Matcher tap = Pattern.compile("^(?:दबाओ|टैप करो|टैप|tap|click|press)\\s+(.+)$").matcher(q);
-        if (tap.matches()) {
-            String target = tap.group(1).trim();
+        String target = commandArgument(commandText, "दबाओ", "टैप करो", "टैप", "tap", "click", "press");
+        if (target != null) {
             if (isSensitiveTarget(target)) {
                 reply.accept("यह संवेदनशील बटन है। सुरक्षा के लिए JARVIS इसे अपने-आप नहीं दबाएगा। आप स्क्रीन पर खुद पुष्टि करें।");
                 return true;
@@ -48,11 +47,9 @@ public final class PhoneAutomation {
             return true;
         }
 
-        Matcher type = Pattern.compile("^(?:लिखो|टाइप करो|type|enter text)\\s+(.+)$").matcher(q);
-        if (type.matches()) {
+        String value = commandArgument(commandText, "लिखो", "टाइप करो", "type", "enter text");
+        if (value != null) {
             if (!requireAccessibility(activity, reply)) return true;
-            String value = raw.trim().replaceFirst("(?i)^(jarvis|जार्विस)[, ]*", "")
-                .replaceFirst("^(लिखो|टाइप करो|type|enter text)\\s+", "");
             boolean done = JarvisAccessibilityService.typeIntoFocusedField(value);
             reply.accept(done ? "चुने हुए टेक्स्ट फ़ील्ड में लिख दिया है। भेजने या सेव करने का अंतिम बटन आप स्वयं दबाएँ।" :
                 "अभी कोई सुरक्षित editable फ़ील्ड चुना नहीं है। पासवर्ड, OTP और PIN फ़ील्ड में टाइपिंग बंद है।");
@@ -196,6 +193,38 @@ public final class PhoneAutomation {
             return true;
         }
         return false;
+    }
+
+    private static String stripWakeWord(String input) {
+        if (input == null) return "";
+        String value = input.trim();
+        String lower = value.toLowerCase(Locale.ROOT);
+        String[] wakeWords = {"jarvis", "जार्विस"};
+        for (String wakeWord : wakeWords) {
+            if (lower.startsWith(wakeWord)) {
+                int end = wakeWord.length();
+                if (end == lower.length() || Character.isWhitespace(lower.charAt(end)) ||
+                    lower.charAt(end) == ',') {
+                    while (end < value.length() &&
+                        (Character.isWhitespace(value.charAt(end)) || value.charAt(end) == ',')) end++;
+                    return value.substring(end).trim();
+                }
+            }
+        }
+        return value;
+    }
+
+    private static String commandArgument(String input, String... prefixes) {
+        if (input == null) return null;
+        String lower = input.toLowerCase(Locale.ROOT);
+        for (String prefix : prefixes) {
+            if (lower.startsWith(prefix) && lower.length() > prefix.length() &&
+                Character.isWhitespace(lower.charAt(prefix.length()))) {
+                String argument = input.substring(prefix.length()).trim();
+                return argument.isEmpty() ? null : argument;
+            }
+        }
+        return null;
     }
 
     private static boolean requireAccessibility(Activity activity, Consumer<String> reply) {
