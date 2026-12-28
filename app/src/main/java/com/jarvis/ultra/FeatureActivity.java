@@ -114,6 +114,8 @@ public class FeatureActivity extends Activity {
         content.addView(imageQuestion);
         content.addView(button("फोटो का AI विश्लेषण करें", () -> pick(PICK_IMAGE, "image")));
         content.addView(text("🎬 Real Video AI Analysis (MP4 / MOV / WebM, max 20 MB)", 18));
+        content.addView(text("👤 Face Camera AI (अभी केवल चेहरा detect करता है; नाम की पहचान नहीं)", 18));
+        content.addView(button("कैमरा खोलें • Face Detection", () -> startActivity(new Intent(this, FaceCameraActivity.class))));
         videoQuestion = field("वीडियो में क्या जानना है? (खाली छोड़ें तो पूरा विश्लेषण)");
         content.addView(videoQuestion);
         content.addView(button("वीडियो का AI विश्लेषण करें", () -> pick(PICK_VIDEO, "video")));
