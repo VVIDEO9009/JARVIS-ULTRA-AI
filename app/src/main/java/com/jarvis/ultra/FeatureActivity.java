@@ -191,6 +191,40 @@ public class FeatureActivity extends Activity {
         });
     }
 
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
+        }
+    }
+
+    private void showReminderDateTimePicker() {
+        Calendar now = Calendar.getInstance();
+        DatePickerDialog datePicker = new DatePickerDialog(this, (view, year, month, day) -> {
+            Calendar selected = Calendar.getInstance();
+            selected.set(Calendar.YEAR, year);
+            selected.set(Calendar.MONTH, month);
+            selected.set(Calendar.DAY_OF_MONTH, day);
+            TimePickerDialog timePicker = new TimePickerDialog(this, (timeView, hour, minute) -> {
+                selected.set(Calendar.HOUR_OF_DAY, hour);
+                selected.set(Calendar.MINUTE, minute);
+                selected.set(Calendar.SECOND, 0);
+                selected.set(Calendar.MILLISECOND, 0);
+                long chosen = selected.getTimeInMillis();
+                if (chosen <= System.currentTimeMillis()) {
+                    setStatus("कृपया भविष्य की तारीख और समय चुनें।");
+                    return;
+                }
+                reminderDueAtMillis = chosen;
+                reminderDue.setText(new SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale.getDefault())
+                    .format(selected.getTime()));
+            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false);
+            timePicker.show();
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH));
+        datePicker.getDatePicker().setMinDate(System.currentTimeMillis());
+        datePicker.show();
+    }
+
     private void saveReminder() {
         String value = reminder.getText().toString().trim();
         long dueAt = reminderDueAtMillis;
