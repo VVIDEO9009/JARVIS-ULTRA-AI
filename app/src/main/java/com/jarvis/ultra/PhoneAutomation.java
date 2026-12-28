@@ -59,6 +59,22 @@ public final class PhoneAutomation {
             return true;
         }
 
+        if (q.contains("फोन लॉक") || q.contains("स्क्रीन लॉक") || q.equals("lock screen")) action = "lock";
+        else if (q.contains("पावर मेन्यू") || q.contains("power menu")) action = "power";
+        else if (q.contains("स्प्लिट स्क्रीन") || q.contains("split screen")) action = "split_screen";
+        if (action != null) {
+            if (!isAccessibilityEnabled(activity)) {
+                reply.accept("पहले ‘फोन कंट्रोल चालू’ बोलकर Android Accessibility अनुमति चालू करें।");
+                return true;
+            }
+            if (!JarvisAccessibilityService.performCommand(action)) {
+                reply.accept("यह नियंत्रण इस Android संस्करण पर उपलब्ध नहीं है।");
+                return true;
+            }
+            reply.accept("ठीक है, " + hindiAction(action) + " कमांड चला दिया है।");
+            return true;
+        }
+
         if (q.contains("वॉल्यूम बढ़ाओ") || q.contains("आवाज़ बढ़ाओ") || q.contains("volume up")) {
             AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
@@ -182,6 +198,9 @@ public final class PhoneAutomation {
             case "notifications": return "नोटिफिकेशन पैनल";
             case "quick_settings": return "क्विक सेटिंग";
             case "scroll_down": return "नीचे स्क्रॉल";
+            case "lock": return "फोन लॉक";
+            case "power": return "पावर मेन्यू";
+            case "split_screen": return "स्प्लिट स्क्रीन";
             default: return "ऊपर स्क्रॉल";
         }
     }
