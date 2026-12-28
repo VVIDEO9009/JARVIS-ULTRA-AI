@@ -497,37 +497,44 @@ public class MainActivity extends Activity {
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(10000);
-        connection.setReadTimeout(15000);
+        // Provider requests may legitimately take longer than a short mobile timeout.
+        connection.setReadTimeout(100000);
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         String apiKey = getStoredApiKey().trim();
         if (!apiKey.isEmpty()) connection.setRequestProperty("X-Jarvis-Key", apiKey);
-        JSONObject payload = new JSONObject();
-        payload.put("message", message);
-        payload.put("user_id", "local-user");
-        JSONArray history = new JSONArray();
-        for (JSONObject turn : conversationContext) {
-            history.put(turn);
-        }
-        payload.put("history", history);
-        byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
-        try (OutputStream output = connection.getOutputStream()) {
-            output.write(body);
-        }
-        int code = connection.getResponseCode();
-        InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        if (stream != null) {
-            try (InputStream in = stream) {
-                byte[] buffer = new byte[4096];
-                int count;
-                while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("message", message);
+            payload.put("user_id", "local-user");
+            JSONArray history = new JSONArray();
+            synchronized (conversationContext) {
+                for (JSONObject turn : conversationContext) {
+                    history.put(new JSONObject(turn.toString()));
+                }
             }
+            payload.put("history", history);
+            byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+            }
+            int code = connection.getResponseCode();
+            InputStream stream = code >= 200 && code < 300
+                ? connection.getInputStream() : connection.getErrorStream();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            if (stream != null) {
+                try (InputStream in = stream) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                }
+            }
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            JSONObject response = new JSONObject(bytes.toString("UTF-8"));
+            return response.optString("reply", "सर्वर से जवाब मिला, लेकिन reply खाली है।");
+        } finally {
+            connection.disconnect();
         }
-        connection.disconnect();
-        if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
-        JSONObject response = new JSONObject(bytes.toString("UTF-8"));
-        return response.optString("reply", "सर्वर से जवाब मिला, लेकिन reply खाली है।");
     }
 
     private void configureServer() {
