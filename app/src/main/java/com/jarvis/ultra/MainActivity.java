@@ -13,6 +13,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.view.ViewGroup;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import java.util.*;
 import java.text.SimpleDateFormat;
 import java.net.HttpURLConnection;
@@ -43,6 +44,8 @@ public class MainActivity extends Activity {
     private Button wakeButton;
     private static final int WAKE_PERMISSION_REQUEST = 72;
     private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
+    // Short-lived in-memory context for the current app session; never persisted or synced by itself.
+    private final ArrayList<JSONObject> conversationContext = new ArrayList<>();
 
     private static final int APP_LOCK_REQUEST = 73;
     private boolean appLockInProgress = false;
@@ -427,8 +430,29 @@ public class MainActivity extends Activity {
 
     private void showReply(String answer, String question) {
         addMessage("JARVIS", answer);
+        rememberConversation(question, answer);
         saveHistory("YOU: " + question + "\nJARVIS: " + answer);
         speakText(answer);
+    }
+
+    private void rememberConversation(String question, String answer) {
+        try {
+            JSONObject userTurn = new JSONObject();
+            userTurn.put("role", "user");
+            userTurn.put("content", question);
+            conversationContext.add(userTurn);
+
+            JSONObject assistantTurn = new JSONObject();
+            assistantTurn.put("role", "assistant");
+            assistantTurn.put("content", answer);
+            conversationContext.add(assistantTurn);
+
+            while (conversationContext.size() > 16) {
+                conversationContext.remove(0);
+            }
+        } catch (Exception ignored) {
+            // Conversation context is optional; a JSON error must not block chat replies.
+        }
     }
 
     private void speakText(String text) {
@@ -481,6 +505,11 @@ public class MainActivity extends Activity {
         JSONObject payload = new JSONObject();
         payload.put("message", message);
         payload.put("user_id", "local-user");
+        JSONArray history = new JSONArray();
+        for (JSONObject turn : conversationContext) {
+            history.put(turn);
+        }
+        payload.put("history", history);
         byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
         try (OutputStream output = connection.getOutputStream()) {
             output.write(body);
