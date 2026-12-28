@@ -1,6 +1,11 @@
 package com.jarvis.ultra;
 
 import android.app.Activity;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
@@ -20,6 +25,10 @@ import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Calendar;
+import java.text.SimpleDateFormat;
+import java.util.Locale;
+import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -34,9 +43,12 @@ public class FeatureActivity extends Activity {
     private EditText query, goal, reminder, reminderDue, memory, imageQuestion, videoQuestion;
     private TextView status;
     private String pendingType = "document";
+    private long reminderDueAtMillis = 0L;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 91;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        requestNotificationPermissionIfNeeded();
         buildUi();
     }
 
@@ -79,12 +91,16 @@ public class FeatureActivity extends Activity {
         content.addView(goal);
         content.addView(button("योजना बनाएँ", () -> postText("/api/agents/plan", "goal", goal.getText().toString())));
 
-        content.addView(text("⏰ Reminder (अभी सेव होगा, notification schedule नहीं)", 18));
+        content.addView(text("⏰ फोन Reminder और Notification", 18));
         reminder = field("रिमाइंडर का नाम / काम");
-        reminderDue = field("कब याद दिलाना है? तारीख और समय लिखें");
+        reminderDue = field("तारीख और समय चुनने के लिए दबाएँ");
+        reminderDue.setFocusable(false);
+        reminderDue.setClickable(true);
+        reminderDue.setOnClickListener(v -> showReminderDateTimePicker());
         content.addView(reminder);
         content.addView(reminderDue);
         content.addView(button("रिमाइंडर सेव करें", () -> saveReminder()));
+        content.addView(text("रिमाइंडर इस फोन पर स्थानीय रूप से शेड्यूल होगा। Notification अनुमति चालू रखें।", 12));
 
         content.addView(text("💾 Server Memory (Free Render पर अस्थायी)", 18));
         memory = field("JARVIS को क्या याद रखना है?");
@@ -177,16 +193,36 @@ public class FeatureActivity extends Activity {
 
     private void saveReminder() {
         String value = reminder.getText().toString().trim();
-        String due = reminderDue.getText().toString().trim();
-        if (value.isEmpty() || due.isEmpty()) { setStatus("रिमाइंडर और तारीख/समय दोनों लिखें।"); return; }
-        executor.execute(() -> {
-            try {
-                JSONObject body = new JSONObject();
-                body.put("title", value);
-                body.put("due_at", due);
-                setStatus(pretty(request("/api/reminders", body)));
-            } catch (Exception e) { setStatus("रिमाइंडर सेव नहीं हुआ: " + e.getClass().getSimpleName()); }
-        });
+        long dueAt = reminderDueAtMillis;
+        if (value.isEmpty() || dueAt <= System.currentTimeMillis()) {
+            setStatus("रिमाइंडर का नाम लिखें और भविष्य की तारीख/समय चुनें।");
+            return;
+        }
+        try {
+            int reminderId = ReminderScheduler.schedule(this, value, dueAt);
+            setStatus("रिमाइंडर फोन में सेव और शेड्यूल हो गया। समय पर JARVIS Notification आएगी। ID: " + reminderId);
+            reminder.setText("");
+            reminderDue.setText("");
+            reminderDueAtMillis = 0L;
+        } catch (Exception e) {
+            setStatus("फोन पर Reminder शेड्यूल नहीं हुआ: " + e.getClass().getSimpleName());
+            return;
+        }
+
+        // Optional server copy; local notification does not depend on Render availability.
+        if (!serverUrl().isEmpty() && !storedApiKey().isEmpty()) {
+            executor.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("title", value);
+                    body.put("due_at", Instant.ofEpochMilli(dueAt).toString());
+                    request("/api/reminders", body);
+                    setStatus("फोन Reminder शेड्यूल है और Backend पर भी कॉपी सेव हुई।");
+                } catch (Exception e) {
+                    setStatus("फोन Reminder शेड्यूल है। Backend sync अभी नहीं हुआ; फोन का Reminder चलता रहेगा।");
+                }
+            });
+        }
     }
 
     private void saveMemory() {
