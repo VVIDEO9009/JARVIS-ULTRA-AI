@@ -1,0 +1,27 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Backend runtime data and local Python files
+backend/app/data/
+backend/data/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Android/Gradle build outputs and local IDE state
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+
+# Local logs and temporary files
+*.log
+*.tmp
