@@ -136,100 +136,31 @@ public class MainActivity extends Activity {
     }
 
 
-    // Person-initiated mobile lookup. Loko requires visible attribution in the app.
+    // Open official NTES after recognizing a train-status voice request.
+    // Do not call unofficial APIs from native Java or spoof browser headers.
     private boolean isTrainStatusQuery(String query) {
         String lower = query.toLowerCase(Locale.ROOT);
         boolean asksStatus = lower.contains("train") || lower.contains("ट्रेन")
             || lower.contains("running") || lower.contains("रनिंग")
             || lower.contains("स्टेटस") || lower.contains("स्थिति");
         if (!asksStatus) return false;
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
-        return matcher.find();
+        return java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query).find();
     }
 
     private void fetchTrainStatus(String query) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query);
         if (!matcher.find()) return;
         String trainNumber = matcher.group();
-        Calendar journeyDate = Calendar.getInstance();
-        String lower = query.toLowerCase(Locale.ROOT);
-        if (lower.contains("परसों")) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
-        else if (lower.contains("कल") || lower.contains("yesterday")) journeyDate.add(Calendar.DAY_OF_YEAR, -1);
-        String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(journeyDate.getTime());
-        addMessage("SYSTEM", "ट्रेन " + trainNumber + " का लाइव रनिंग स्टेटस देखा जा रहा है…");
-        networkExecutor.execute(() -> {
-            String answer;
-            try { answer = requestLokoTrainStatus(trainNumber, date); }
-            catch (Exception e) {
-                answer = "ट्रेन की लाइव जानकारी अभी नहीं मिल सकी (" + e.getMessage()
-                    + ")। यात्रा से पहले NTES पर भी जाँच लें।";
-            }
-            final String reply = answer;
-            runOnUiThread(() -> showReply(reply, query));
-        });
-    }
-
-    private String requestLokoTrainStatus(String trainNumber, String date) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(
-            "https://lokox.devh.in/api/v1/train/live/status").openConnection();
-        connection.setRequestMethod("POST");
-        connection.setConnectTimeout(12000);
-        connection.setReadTimeout(20000);
-        connection.setDoOutput(true);
-        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-        connection.setRequestProperty("Origin", "https://com.jarvis.ultra");
-        JSONObject body = new JSONObject();
-        body.put("train_number", trainNumber);
-        body.put("date", date);
-        try (OutputStream output = connection.getOutputStream()) {
-            output.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        String message = "ट्रेन " + trainNumber + " की आधिकारिक लाइव स्थिति देखने के लिए NTES खोला जा रहा है। "
+            + "NTES में Spot Your Train चुनकर ट्रेन नंबर भरें। JARVIS अभी NTES का डेटा अपने आप नहीं पढ़ता।";
+        showReply(message, query);
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://enquiry.indianrail.gov.in/mntes/"));
+            startActivity(intent);
+        } catch (Exception e) {
+            addMessage("SYSTEM", "NTES वेबसाइट नहीं खुल सकी। कृपया ब्राउज़र में enquiry.indianrail.gov.in/mntes/ खोलें।");
         }
-        int code = connection.getResponseCode();
-        InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        if (stream != null) try (InputStream in = stream) {
-            byte[] buffer = new byte[4096]; int count;
-            while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
-        }
-        connection.disconnect();
-        String raw = bytes.toString("UTF-8");
-        if (code < 200 || code >= 300) throw new IllegalStateException("API HTTP " + code);
-        JSONObject data = new JSONObject(raw);
-        if (data.has("error") || data.has("detail"))
-            throw new IllegalStateException(data.optString("error", data.optString("detail", "डेटा उपलब्ध नहीं")));
-        String name = data.optString("train_name", "ट्रेन " + trainNumber);
-        String running = data.optString("running_status", "unknown");
-        String current = data.optString("curStn", "जानकारी उपलब्ध नहीं");
-        int delay = data.optInt("delay", 0);
-        StringBuilder answer = new StringBuilder();
-        answer.append(name).append(" (").append(trainNumber).append(")। ");
-        if ("running".equalsIgnoreCase(running)) answer.append("ट्रेन चल रही है। ");
-        else if ("end".equalsIgnoreCase(running)) answer.append("ट्रेन अपनी यात्रा पूरी कर चुकी है। ");
-        else if ("not_started".equalsIgnoreCase(running)) answer.append("ट्रेन अभी शुरू नहीं हुई है। ");
-        else if ("cancelled".equalsIgnoreCase(running)) answer.append("ट्रेन रद्द दिखाई गई है। ");
-        else answer.append("स्थिति: ").append(running).append("। ");
-        answer.append("वर्तमान स्टेशन कोड: ").append(current).append("। ");
-        if (delay > 0) answer.append("लगभग ").append(delay).append(" मिनट की देरी। ");
-        else answer.append("दर्ज देरी: ").append(delay).append(" मिनट। ");
-        String updated = data.optString("lastUpdated", "");
-        if (!updated.isEmpty()) answer.append("अंतिम अपडेट: ").append(updated).append("। ");
-        org.json.JSONArray stops = data.optJSONArray("days_schedule");
-        if (stops != null) {
-            for (int i = 0; i < stops.length(); i++) {
-                JSONObject stop = stops.optJSONObject(i);
-                if (stop != null && !stop.optBoolean("departed", false)) {
-                    String next = stop.optString("station_code", "");
-                    if (!next.isEmpty()) answer.append("अगला बाकी स्टेशन: ").append(next).append("। ");
-                    String eta = stop.optString("actual_arrival_time", "");
-                    if (eta.isEmpty() || "null".equals(eta)) eta = stop.optString("sch_arrival_time", "");
-                    if (!eta.isEmpty() && !"null".equals(eta)) answer.append("अनुमानित आगमन: ").append(eta).append("। ");
-                    break;
-                }
-            }
-        }
-        answer.append("डेटा स्रोत: Loko। Train data by Loko — https://loko.devh.in। ");
-        answer.append("यह अनौपचारिक डेटा है; यात्रा से पहले आधिकारिक NTES पर पुष्टि करें।");
-        return answer.toString();
     }
 
     private boolean isLocalCommand(String q) {
