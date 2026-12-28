@@ -33,6 +33,9 @@ public class WakeWordService extends Service {
     private static final String CHANNEL = "jarvis_wake_word";
     private static final int NOTIFICATION_ID = 7401;
     private static final String MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip";
+    private static final long MAX_MODEL_ARCHIVE_BYTES = 100L * 1024L * 1024L;
+    private static final long MAX_MODEL_EXTRACTED_BYTES = 250L * 1024L * 1024L;
+    private static final int MAX_MODEL_ARCHIVE_ENTRIES = 30000;
     private volatile boolean running = false;
     private volatile boolean wakeTriggered = false;
     private AudioRecord recorder;
@@ -130,13 +133,28 @@ public class WakeWordService extends Service {
         c.setReadTimeout(60000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", "JARVIS-ULTRA-AI/1.2");
-        try (InputStream in = new BufferedInputStream(c.getInputStream());
-             FileOutputStream out = new FileOutputStream(zip)) {
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                if (!running) throw new InterruptedException("stopped");
-                out.write(buf, 0, n);
+        try {
+            int responseCode = c.getResponseCode();
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw new IllegalStateException("Hindi model download failed: HTTP " + responseCode);
+            }
+            long declaredLength = c.getContentLengthLong();
+            if (declaredLength > MAX_MODEL_ARCHIVE_BYTES) {
+                throw new SecurityException("Hindi model archive exceeds the allowed download size");
+            }
+            try (InputStream in = new BufferedInputStream(c.getInputStream());
+                 FileOutputStream out = new FileOutputStream(zip)) {
+                byte[] buf = new byte[16384];
+                int n;
+                long downloaded = 0;
+                while ((n = in.read(buf)) != -1) {
+                    if (!running) throw new InterruptedException("stopped");
+                    downloaded += n;
+                    if (downloaded > MAX_MODEL_ARCHIVE_BYTES) {
+                        throw new SecurityException("Hindi model archive exceeds the allowed download size");
+                    }
+                    out.write(buf, 0, n);
+                }
             }
         } finally {
             c.disconnect();
@@ -148,7 +166,12 @@ public class WakeWordService extends Service {
             ZipEntry entry;
             byte[] buf = new byte[16384];
             String root = temp.getCanonicalPath() + File.separator;
+            long extractedBytes = 0;
+            int entryCount = 0;
             while ((entry = zin.getNextEntry()) != null) {
+                if (++entryCount > MAX_MODEL_ARCHIVE_ENTRIES) {
+                    throw new SecurityException("Hindi model archive contains too many files");
+                }
                 File outFile = new File(temp, entry.getName());
                 if (!outFile.getCanonicalPath().startsWith(root)) throw new SecurityException("Invalid model archive path");
                 if (entry.isDirectory()) outFile.mkdirs();
@@ -157,7 +180,13 @@ public class WakeWordService extends Service {
                     if (parent != null) parent.mkdirs();
                     try (FileOutputStream out = new FileOutputStream(outFile)) {
                         int n;
-                        while ((n = zin.read(buf)) != -1) out.write(buf, 0, n);
+                        while ((n = zin.read(buf)) != -1) {
+                            extractedBytes += n;
+                            if (extractedBytes > MAX_MODEL_EXTRACTED_BYTES) {
+                                throw new SecurityException("Hindi model archive expands beyond the allowed size");
+                            }
+                            out.write(buf, 0, n);
+                        }
                     }
                 }
                 zin.closeEntry();
