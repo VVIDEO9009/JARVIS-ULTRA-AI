@@ -151,9 +151,10 @@ public class MainActivity extends Activity {
     }
 
     private void fetchTrainStatus(String query) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\\\d)\\\\d{5}(?!\\\\d)").matcher(query);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
         if (!matcher.find()) return;
         String trainNumber = matcher.group();
+        int trainNumberValue = Integer.parseInt(trainNumber);
         Calendar journeyDate = Calendar.getInstance();
         String lower = query.toLowerCase(Locale.ROOT);
         if (lower.contains("परसों")) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
@@ -173,7 +174,7 @@ public class MainActivity extends Activity {
         String html = "<!doctype html><html><body><script>"
             + "fetch('https://lokox.devh.in/api/v1/train/live/status',{method:'POST',"
             + "headers:{'Content-Type':'application/json'},"
-            + "body:JSON.stringify({train_number:" + JSONObject.quote(trainNumber)
+            + "body:JSON.stringify({train_number:" + " + trainNumberValue + "
             + ",date:" + JSONObject.quote(date) + "})})"
             + ".then(async r=>{const t=await r.text();document.body.textContent=JSON.stringify({http:r.status,body:t});})"
             + ".catch(e=>{document.body.textContent=JSON.stringify({error:String(e)});});"
