@@ -2,6 +2,7 @@ package com.jarvis.ultra;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.net.Uri;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.content.Intent;
@@ -154,7 +155,6 @@ public class MainActivity extends Activity {
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?<!\\d)\\d{5}(?!\\d)").matcher(query);
         if (!matcher.find()) return;
         String trainNumber = matcher.group();
-        int trainNumberValue = Integer.parseInt(trainNumber);
         Calendar journeyDate = Calendar.getInstance();
         String lower = query.toLowerCase(Locale.ROOT);
         if (lower.contains("परसों")) journeyDate.add(Calendar.DAY_OF_YEAR, -2);
@@ -169,18 +169,23 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient());
         addContentView(webView, new ViewGroup.LayoutParams(1, 1));
 
-        // The page stores the fetch result as inert text. Native code reads it with
-        // evaluateJavascript; no JavaScript interface is exposed to page scripts.
-        String html = "<!doctype html><html><body><script>"
-            + "fetch('https://lokox.devh.in/api/v1/train/live/status',{method:'POST',"
+        // Static script only: untrusted values travel in an encoded URL query,
+        // never concatenated into executable JavaScript or HTML.
+        final String html = "<!doctype html><html><body><script>"
+            + "const p=new URLSearchParams(window.location.search);"
+            + "const train=p.get('train')||'';const date=p.get('date')||'';"
+            + "if(!/^\\d{5}$/.test(train)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){"
+            + "document.body.textContent=JSON.stringify({error:'Invalid train number or date'});"
+            + "}else{fetch('https://lokox.devh.in/api/v1/train/live/status',{method:'POST',"
             + "headers:{'Content-Type':'application/json'},"
-            + "body:JSON.stringify({train_number:" + trainNumberValue
-            + ",date:" + JSONObject.quote(date) + "})})"
+            + "body:JSON.stringify({train_number:Number(train),date:date})})"
             + ".then(async r=>{const t=await r.text();document.body.textContent=JSON.stringify({http:r.status,body:t});})"
-            + ".catch(e=>{document.body.textContent=JSON.stringify({error:String(e)});});"
+            + ".catch(e=>{document.body.textContent=JSON.stringify({error:String(e)});});}"
             + "</script></body></html>";
-        webView.loadDataWithBaseURL("https://appassets.androidplatform.net/", html,
-            "text/html", "UTF-8", null);
+        String pageUrl = Uri.parse("https://appassets.androidplatform.net/train")
+            .buildUpon().appendQueryParameter("train", trainNumber)
+            .appendQueryParameter("date", date).build().toString();
+        webView.loadDataWithBaseURL(pageUrl, html, "text/html", "UTF-8", null);
         new TrainStatusPoller(webView, trainNumber, query).start();
     }
 
