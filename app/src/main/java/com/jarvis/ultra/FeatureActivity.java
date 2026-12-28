@@ -81,6 +81,10 @@ public class FeatureActivity extends Activity {
         title.setGravity(Gravity.CENTER); content.addView(title);
         content.addView(text("इन टूल्स के लिए Server URL और Device Token पहले सेव होना चाहिए।", 13));
 
+        content.addView(text("🛡 सुरक्षा केंद्र", 18));
+        content.addView(text("फोन और JARVIS की अनुमति/सुरक्षा स्थिति देखें।", 12));
+        content.addView(button("Security Center खोलें", () -> startActivity(new Intent(this, SecurityCenterActivity.class))));
+
         content.addView(text("🌐 वेब खोज (Instant Answer)", 18));
         query = field("क्या खोजना है?");
         content.addView(query);
