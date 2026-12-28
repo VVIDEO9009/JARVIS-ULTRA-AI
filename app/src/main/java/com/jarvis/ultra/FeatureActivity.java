@@ -86,7 +86,7 @@ public class FeatureActivity extends Activity {
         content.addView(reminderDue);
         content.addView(button("रिमाइंडर सेव करें", () -> saveReminder()));
 
-        content.addView(text("💾 Long-term Memory", 18));
+        content.addView(text("💾 Server Memory (Free Render पर अस्थायी)", 18));
         memory = field("JARVIS को क्या याद रखना है?");
         content.addView(memory);
         content.addView(button("याद रखें", () -> saveMemory()));
