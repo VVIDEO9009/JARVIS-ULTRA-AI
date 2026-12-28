@@ -57,7 +57,8 @@ public class MainActivity extends FragmentActivity {
         // If the user previously opted in, restore wake listening when JARVIS is opened.
         // Do not restart the microphone here when this launch is the wake-word handoff
         // to Android speech recognition; resumeWakeAfterCommand() handles that later.
-        if (!launchedByWakeWord && prefs.getBoolean("wake_enabled", false)) {
+        if (!launchedByWakeWord && prefs.getBoolean("wake_enabled", false)
+                && !AppLockGate.isEnabled(this)) {
             startWakeWordService();
         }
     }
@@ -632,6 +633,12 @@ public class MainActivity extends FragmentActivity {
         super.onResume();
         AppLockGate.enforce(this);
         updateWakeButton();
+    }
+
+    void onAppLockAuthenticated() {
+        if (prefs != null && prefs.getBoolean("wake_enabled", false)) {
+            startWakeWordService();
+        }
     }
 
     private void resumeWakeAfterCommand() {
