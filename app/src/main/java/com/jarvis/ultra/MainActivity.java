@@ -7,10 +7,18 @@ import android.speech.tts.TextToSpeech;
 import android.content.Intent;
 import android.graphics.Color;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
+import org.json.JSONObject;
 import java.util.*;
 import java.text.SimpleDateFormat;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.io.OutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private LinearLayout feed;
@@ -18,13 +26,14 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private static final int SPEECH_REQUEST = 71;
     private android.content.SharedPreferences prefs;
+    private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("jarvis_local", MODE_PRIVATE);
         tts = new TextToSpeech(this, status -> {});
         buildUi();
-        addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। आप मुझसे बात कर सकते हैं या नीचे कमांड लिख सकते हैं।");
+        addMessage("JARVIS", "नमस्ते! मैं JARVIS ULTRA AI हूँ। अभी Free-First मोड में चल रहा हूँ। सर्वर जोड़ने के लिए ‘सर्वर’ बटन दबाएँ।");
         String old = prefs.getString("history", "");
         if (!old.isEmpty()) addMessage("SYSTEM", "स्थानीय चैट इतिहास उपलब्ध है।");
     }
@@ -48,9 +57,11 @@ public class MainActivity extends Activity {
         Button voice = new Button(this); voice.setText("🎙 बोलें"); voice.setOnClickListener(v -> startVoice());
         Button memory = new Button(this); memory.setText("यादें"); memory.setOnClickListener(v -> showSaved("notes"));
         Button tasks = new Button(this); tasks.setText("काम"); tasks.setOnClickListener(v -> showSaved("tasks"));
+        Button server = new Button(this); server.setText("सर्वर"); server.setOnClickListener(v -> configureServer());
         actions.addView(voice, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(memory, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(tasks, new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(server, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(actions);
         LinearLayout row = new LinearLayout(this);
         input = new EditText(this); input.setSingleLine(false); input.setHint("JARVIS को संदेश लिखें...");
@@ -71,10 +82,101 @@ public class MainActivity extends Activity {
     private void sendMessage() {
         String q = input.getText().toString().trim(); if (q.isEmpty()) return;
         input.setText(""); addMessage("YOU", q);
-        String answer = respond(q);
+        if (isLocalCommand(q)) {
+            String answer = respond(q);
+            showReply(answer, q);
+            return;
+        }
+        String baseUrl = prefs.getString("backend_url", "").trim();
+        if (baseUrl.isEmpty()) {
+            String answer = "अभी JARVIS सर्वर कनेक्ट नहीं है। ‘सर्वर’ बटन से अपना HTTPS backend URL जोड़ें। फिलहाल स्थानीय कमांड, नोट्स और टास्क उपलब्ध हैं।";
+            showReply(answer, q);
+            return;
+        }
+        addMessage("SYSTEM", "JARVIS सर्वर से संपर्क कर रहा है…");
+        networkExecutor.execute(() -> {
+            String answer;
+            try {
+                answer = sendChatToBackend(baseUrl, q);
+            } catch (Exception e) {
+                answer = "सर्वर से संपर्क नहीं हो पाया (" + e.getClass().getSimpleName() + ")। सर्वर URL और इंटरनेट कनेक्शन जाँचें।";
+            }
+            final String reply = answer;
+            runOnUiThread(() -> showReply(reply, q));
+        });
+    }
+
+    private boolean isLocalCommand(String q) {
+        String s = q.toLowerCase(Locale.ROOT);
+        return s.startsWith("याद रखो") || s.startsWith("नोट ")
+            || s.startsWith("काम जोड़ो") || s.startsWith("टास्क ")
+            || s.contains("समय") || s.contains("time") || s.contains("तारीख")
+            || s.contains("मेरी यादें") || s.contains("notes")
+            || s.contains("मेरे काम") || s.contains("tasks")
+            || s.contains("तुम क्या कर") || s.contains("features");
+    }
+
+    private void showReply(String answer, String question) {
         addMessage("JARVIS", answer);
-        saveHistory("YOU: " + q + "\nJARVIS: " + answer);
+        saveHistory("YOU: " + question + "\nJARVIS: " + answer);
         if (tts != null) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply");
+    }
+
+    private String sendChatToBackend(String baseUrl, String message) throws Exception {
+        URL url = new URL(baseUrl.replaceAll("/+$", "") + "/api/chat");
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(15000);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        JSONObject payload = new JSONObject();
+        payload.put("message", message);
+        payload.put("user_id", "local-user");
+        byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+        try (OutputStream output = connection.getOutputStream()) {
+            output.write(body);
+        }
+        int code = connection.getResponseCode();
+        InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        if (stream != null) {
+            try (InputStream in = stream) {
+                byte[] buffer = new byte[4096];
+                int count;
+                while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            }
+        }
+        connection.disconnect();
+        if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+        JSONObject response = new JSONObject(bytes.toString("UTF-8"));
+        return response.optString("reply", "सर्वर से जवाब मिला, लेकिन reply खाली है।");
+    }
+
+    private void configureServer() {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setHint("https://your-backend.example");
+        field.setText(prefs.getString("backend_url", ""));
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("JARVIS Backend URL")
+            .setMessage("अपना HTTPS backend address डालें। कोई API key यहाँ न डालें।")
+            .setView(field)
+            .setPositiveButton("सहेजें", (dialog, which) -> {
+                String value = field.getText().toString().trim().replaceAll("/+$", "");
+                if (!value.isEmpty() && !value.startsWith("https://")) {
+                    addMessage("SYSTEM", "सुरक्षा के लिए केवल HTTPS server URL स्वीकार है।");
+                    return;
+                }
+                prefs.edit().putString("backend_url", value).apply();
+                addMessage("SYSTEM", value.isEmpty() ? "Backend URL हटाया गया।" : "Backend URL फोन में सहेजा गया।");
+            })
+            .setNeutralButton("हटाएँ", (dialog, which) -> {
+                prefs.edit().remove("backend_url").apply();
+                addMessage("SYSTEM", "Backend URL हटाया गया।");
+            })
+            .setNegativeButton("रद्द करें", null)
+            .show();
     }
 
     private String respond(String q) {
@@ -93,9 +195,9 @@ public class MainActivity extends Activity {
         if (s.contains("मेरी यादें") || s.contains("notes")) return readSaved("notes");
         if (s.contains("मेरे काम") || s.contains("tasks")) return readSaved("tasks");
         if (s.contains("तुम क्या कर") || s.contains("features")) {
-            return "मैं अभी चैट, हिंदी वॉइस इनपुट, बोलकर जवाब, स्थानीय इतिहास, नोट्स और टास्क कर सकता हूँ। Internet AI, Vision, Documents और Agent modules backend-ready architecture में आगे जोड़े जाएँगे।";
+            return "मैं अभी चैट, हिंदी वॉइस इनपुट, बोलकर जवाब, स्थानीय इतिहास, नोट्स और टास्क कर सकता हूँ। इंटरनेट AI, Vision, Documents और Agent modules के लिए backend तथा चुने हुए AI provider को जोड़ना बाकी है।";
         }
-        return "मैंने आपका संदेश समझ लिया है। इस बिल्ड में स्थानीय कमांड और मेमोरी सक्रिय हैं। Advanced AI जवाब, live search और vision के लिए सुरक्षित backend तथा चुने हुए AI provider को जोड़ना अगला चरण है।";
+        return "स्थानीय कमांड उपलब्ध हैं।";
     }
 
     private void append(String key, String value) {
@@ -131,6 +233,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy() {
+        networkExecutor.shutdownNow();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }
