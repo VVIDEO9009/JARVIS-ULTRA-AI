@@ -31,7 +31,7 @@ public class FeatureActivity extends Activity {
     private static final String API_KEY_ALIAS = "JARVIS_Backend_Api_Key";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LinearLayout content;
-    private EditText query, goal, reminder, reminderDue, memory;
+    private EditText query, goal, reminder, reminderDue, memory, imageQuestion;
     private TextView status;
     private String pendingType = "document";
 
@@ -93,8 +93,10 @@ public class FeatureActivity extends Activity {
 
         content.addView(text("📄 दस्तावेज़ से टेक्स्ट निकालें", 18));
         content.addView(button("PDF / Word / Excel / TXT चुनें", () -> pick(PICK_DOCUMENT, "document")));
-        content.addView(text("🖼 फोटो अपलोड (AI विश्लेषण provider आने पर)", 18));
-        content.addView(button("फोटो चुनें", () -> pick(PICK_IMAGE, "image")));
+        content.addView(text("🖼 Real Image AI Analysis (JPEG / PNG / WebP, max 12 MB)", 18));
+        imageQuestion = field("फोटो के बारे में क्या जानना है? (खाली छोड़ें तो पूरा विश्लेषण)");
+        content.addView(imageQuestion);
+        content.addView(button("फोटो का AI विश्लेषण करें", () -> pick(PICK_IMAGE, "image")));
         content.addView(text("🎬 वीडियो अपलोड (विश्लेषण pipeline बाकी)", 18));
         content.addView(button("वीडियो चुनें", () -> pick(PICK_VIDEO, "video")));
 
@@ -128,7 +130,7 @@ public class FeatureActivity extends Activity {
         Uri uri = data.getData();
         String endpoint = request == PICK_IMAGE ? "/api/vision/analyze"
             : request == PICK_VIDEO ? "/api/video/inspect" : "/api/documents/inspect";
-        upload(endpoint, uri, request == PICK_IMAGE ? "image" : request == PICK_VIDEO ? "video" : "document");
+        upload(endpoint, uri, request == PICK_IMAGE ? "image" : request == PICK_VIDEO ? "video" : "document", request == PICK_IMAGE && imageQuestion != null ? imageQuestion.getText().toString().trim() : "");
     }
 
     private void setStatus(String value) {
@@ -227,6 +229,7 @@ public class FeatureActivity extends Activity {
             JSONObject o = new JSONObject(raw);
             StringBuilder b = new StringBuilder();
             if (o.has("reply")) b.append(o.optString("reply"));
+            if (o.has("analysis")) b.append(o.optString("analysis"));
             if (o.has("abstract")) b.append(o.optString("abstract"));
             if (o.has("source")) b.append("\nस्रोत: ").append(o.optString("source"));
             if (o.has("url")) b.append("\n").append(o.optString("url"));
@@ -256,7 +259,7 @@ public class FeatureActivity extends Activity {
         return name == null ? "upload.bin" : name.replaceAll("[\\r\\n\\\"\\\\]", "_");
     }
 
-    private void upload(String path, Uri uri, String kind) {
+    private void upload(String path, Uri uri, String kind, String prompt) {
         setStatus("फाइल सुरक्षित तरीके से Backend पर भेजी जा रही है…");
         executor.execute(() -> {
             String boundary = "----JARVIS" + System.currentTimeMillis();
@@ -265,10 +268,14 @@ public class FeatureActivity extends Activity {
                 String base = serverUrl(), key = storedApiKey();
                 if (base.isEmpty() || key.isEmpty()) throw new IllegalStateException("Server URL/Device Token missing");
                 c = (HttpURLConnection) new URL(base + path).openConnection();
-                c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
+                c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(90000);
                 c.setDoOutput(true); c.setRequestProperty("X-Jarvis-Key", key);
                 c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
                 try (OutputStream out = c.getOutputStream(); InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (kind.equals("image") && !prompt.isEmpty()) {
+                        String promptPart = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" + prompt + "\r\n";
+                        out.write(promptPart.getBytes(StandardCharsets.UTF_8));
+                    }
                     if (in == null) throw new IOException("फाइल नहीं खुली");
                     String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fileName(uri) + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
                     out.write(header.getBytes(StandardCharsets.UTF_8));
