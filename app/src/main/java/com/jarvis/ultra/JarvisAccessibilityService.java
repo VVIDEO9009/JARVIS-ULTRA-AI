@@ -22,6 +22,17 @@ public class JarvisAccessibilityService extends AccessibilityService {
             case "quick_settings": service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); return true;
             case "scroll_down": service.scrollActiveWindow(true); return true;
             case "scroll_up": service.scrollActiveWindow(false); return true;
+            case "lock":
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN); return true;
+                }
+                return false;
+            case "power": service.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG); return true;
+            case "split_screen":
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    service.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); return true;
+                }
+                return false;
             default: return false;
         }
     }
