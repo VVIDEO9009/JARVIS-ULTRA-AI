@@ -273,7 +273,7 @@ public class FeatureActivity extends Activity {
                 c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
                 try (OutputStream out = c.getOutputStream(); InputStream in = getContentResolver().openInputStream(uri)) {
                     if (kind.equals("image") && !prompt.isEmpty()) {
-                        String promptPart = "--" + boundary + "\\r\\nContent-Disposition: form-data; name="prompt"\\r\\n\\r\\n" + prompt + "\\r\\n";
+                        String promptPart = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" + prompt + "\r\n";
                         out.write(promptPart.getBytes(StandardCharsets.UTF_8));
                     }
                     if (in == null) throw new IOException("फाइल नहीं खुली");
