@@ -88,14 +88,15 @@ public final class PhoneAutomation {
             return true;
         }
         if (q.startsWith("एसएमएस लिखो") || q.startsWith("संदेश लिखो") || q.startsWith("sms ")) {
-            Matcher sms = Pattern.compile("(?:\\\\+?91[- ]?)?[6-9][0-9 -]{8,13}").matcher(q);
+            String original = raw == null ? "" : raw.trim().replaceFirst("^(?i:jarvis|जार्विस)[, ]*", "");
+            Matcher sms = Pattern.compile("(?:\\+?91[- ]?)?[6-9][0-9 -]{8,13}").matcher(original);
             if (!sms.find()) {
                 reply.accept("नंबर और संदेश बताइए। उदाहरण: SMS लिखो 9876543210 नमस्ते।");
                 return true;
             }
             String number = sms.group().replaceAll("[^0-9+]", "");
-            String body = (q.substring(0, sms.start()) + " " + q.substring(sms.end()))
-                .replaceFirst("^(एसएमएस लिखो|संदेश लिखो|sms)\\\\s*", "").trim();
+            String body = (original.substring(0, sms.start()) + " " + original.substring(sms.end()))
+                .replaceFirst("(?i)^(एसएमएस लिखो|संदेश लिखो|sms)\\s*", "").trim();
             if (body.isEmpty()) {
                 reply.accept("संदेश का टेक्स्ट भी बताइए।");
                 return true;
