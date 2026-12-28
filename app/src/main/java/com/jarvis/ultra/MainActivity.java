@@ -66,10 +66,12 @@ public class MainActivity extends Activity {
         Button memory = new Button(this); memory.setText("यादें"); memory.setOnClickListener(v -> showSaved("notes"));
         Button tasks = new Button(this); tasks.setText("काम"); tasks.setOnClickListener(v -> showSaved("tasks"));
         Button server = new Button(this); server.setText("सर्वर"); server.setOnClickListener(v -> configureServer());
+        Button tools = new Button(this); tools.setText("टूल्स"); tools.setOnClickListener(v -> startActivity(new Intent(this, FeatureActivity.class)));
         actions.addView(voice, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(memory, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(tasks, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(server, new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(tools, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(actions);
         LinearLayout row = new LinearLayout(this);
         input = new EditText(this); input.setSingleLine(false); input.setHint("JARVIS को संदेश लिखें...");
