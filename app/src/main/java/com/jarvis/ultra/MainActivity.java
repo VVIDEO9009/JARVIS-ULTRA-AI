@@ -99,6 +99,8 @@ public class MainActivity extends Activity {
 
     private void addMessage(String who, String msg) {
         TextView t = label(who + "\n" + msg, 15);
+        t.setAutoLinkMask(android.text.util.Linkify.WEB_URLS);
+        t.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         t.setBackgroundColor(who.equals("JARVIS") ? Color.rgb(16,42,65) : Color.rgb(28,35,48));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0,8,0,8);
         feed.addView(t, lp);
@@ -225,7 +227,7 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        answer.append("डेटा स्रोत: Loko। Train data by Loko — loko.devh.in। ");
+        answer.append("डेटा स्रोत: Loko। Train data by Loko — https://loko.devh.in। ");
         answer.append("यह अनौपचारिक डेटा है; यात्रा से पहले आधिकारिक NTES पर पुष्टि करें।");
         return answer.toString();
     }
