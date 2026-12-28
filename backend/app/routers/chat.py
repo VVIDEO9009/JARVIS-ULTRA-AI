@@ -1,7 +1,9 @@
+import os
+import re
+
+import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-import httpx
-import os
 
 router = APIRouter(tags=["chat"])
 
@@ -11,58 +13,103 @@ class ChatRequest(BaseModel):
     user_id: str = Field(default="local-user", min_length=1, max_length=128)
 
 
+def _gemini_text(data: dict) -> str:
+    candidates = data.get("candidates") or []
+    if not candidates:
+        return ""
+    parts = candidates[0].get("content", {}).get("parts", [])
+    return "".join(
+        part.get("text", "") for part in parts if isinstance(part, dict)
+    ).strip()
+
+
 @router.post("/chat")
 async def chat(req: ChatRequest):
-    """Free-first chat endpoint. No provider is contacted unless explicitly enabled."""
+    """Free-first chat. Provider calls happen only after explicit server configuration."""
     provider = os.getenv("AI_PROVIDER", "disabled").strip().lower()
 
     if provider == "disabled":
         return {
-            "reply": "JARVIS का AI अभी बंद है। Free local AI के लिए backend पर Ollama चालू करके AI_PROVIDER=ollama सेट करें। कोई paid API उपयोग नहीं हुई।",
+            "reply": "JARVIS का AI अभी बंद है। Backend में सुरक्षित AI provider configure करने के बाद इसे चालू किया जा सकता है।",
             "provider": "disabled",
             "paid_usage": False,
         }
 
-    if provider != "ollama":
-        return {
-            "reply": "यह AI provider समर्थित नहीं है। फिलहाल केवल disabled या local Ollama mode उपलब्ध है।",
-            "provider": "unsupported",
-            "paid_usage": False,
-        }
+    if provider == "ollama":
+        base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+        model = os.getenv("OLLAMA_MODEL", "").strip()
+        if not model:
+            return {"reply": "Ollama model सेट नहीं है। Backend में OLLAMA_MODEL भरें।",
+                    "provider": "ollama", "paid_usage": False}
+        payload = {"model": model, "messages": [{"role": "user", "content": req.message}],
+                   "stream": False}
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
+                response = await client.post(f"{base_url}/api/chat", json=payload)
+                response.raise_for_status()
+                data = response.json()
+            reply = data.get("message", {}).get("content", "").strip()
+            if not reply:
+                raise ValueError("empty Ollama response")
+            return {"reply": reply, "provider": "ollama", "model": model, "paid_usage": False}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return {"reply": "Local AI server से जवाब नहीं मिला। Ollama और model की स्थिति जाँचें।",
+                    "provider": "ollama", "paid_usage": False, "error": "local_model_unavailable"}
 
-    base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-    model = os.getenv("OLLAMA_MODEL", "").strip()
-    if not model:
-        return {
-            "reply": "Ollama model सेट नहीं है। Backend में OLLAMA_MODEL भरें।",
-            "provider": "ollama",
-            "paid_usage": False,
-        }
+    if provider == "gemini":
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+        if not api_key:
+            return {"reply": "Gemini API key backend में configure नहीं है।",
+                    "provider": "gemini", "billing": "not_called"}
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", model):
+            return {"reply": "Gemini model का नाम अमान्य है।",
+                    "provider": "gemini", "billing": "not_called"}
 
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": req.message}],
-        "stream": False,
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        payload = {
+            "systemInstruction": {
+                "parts": [{"text": "You are JARVIS ULTRA AI. Reply helpfully and clearly. Use Hindi when the user writes Hindi; otherwise follow the user's language. Never claim to have performed actions you did not perform."}]
+            },
+            "contents": [{"role": "user", "parts": [{"text": req.message}]}],
+            "generationConfig": {"temperature": 0.6, "maxOutputTokens": 1024},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
+                response = await client.post(
+                    url, json=payload, headers={"x-goog-api-key": api_key}
+                )
+                response.raise_for_status()
+                data = response.json()
+            reply = _gemini_text(data)
+            if not reply:
+                raise ValueError("empty Gemini response")
+            return {
+                "reply": reply,
+                "provider": "gemini",
+                "model": model,
+                "billing": "depends_on_Google_AI_Studio_project_tier_and_quota",
+            }
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 429:
+                message = "Gemini की free quota/rate limit अभी पूरी है। बाद में फिर कोशिश करें।"
+                error = "quota_or_rate_limit"
+            elif status in (401, 403):
+                message = "Gemini key या इस project की API अनुमति मान्य नहीं है। Billing चालू किए बिना free-tier eligibility जाँचें।"
+                error = "key_or_project_not_authorized"
+            else:
+                message = "Gemini सेवा से अभी जवाब नहीं मिला। थोड़ी देर बाद फिर कोशिश करें।"
+                error = "provider_http_error"
+            return {"reply": message, "provider": "gemini", "error": error,
+                    "billing": "provider_account_tier_not_verified"}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return {"reply": "Gemini से सुरक्षित रूप से जवाब नहीं मिल पाया। API key, model और connection जाँचें।",
+                    "provider": "gemini", "error": "provider_unavailable",
+                    "billing": "provider_account_tier_not_verified"}
+
+    return {
+        "reply": "यह AI provider समर्थित नहीं है। disabled, ollama या gemini चुनें।",
+        "provider": "unsupported",
+        "paid_usage": False,
     }
-
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
-            response = await client.post(f"{base_url}/api/chat", json=payload)
-            response.raise_for_status()
-            data = response.json()
-        reply = data.get("message", {}).get("content", "").strip()
-        if not reply:
-            raise ValueError("Ollama returned an empty response")
-        return {
-            "reply": reply,
-            "provider": "ollama",
-            "model": model,
-            "paid_usage": False,
-        }
-    except (httpx.HTTPError, ValueError, KeyError):
-        return {
-            "reply": "Local AI server से जवाब नहीं मिला। Backend पर Ollama चालू है और चुना हुआ model डाउनलोड है, यह जाँचें।",
-            "provider": "ollama",
-            "paid_usage": False,
-            "error": "local_model_unavailable",
-        }

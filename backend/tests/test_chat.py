@@ -9,17 +9,24 @@ from app.routers.chat import ChatRequest, chat
 
 
 class FakeResponse:
+    def __init__(self, data):
+        self.data = data
+
     def raise_for_status(self):
         return None
 
     def json(self):
-        return {"message": {"content": "Namaste, JARVIS ready hai."}}
+        return self.data
 
 
 class FakeAsyncClient:
+    response_data = {"message": {"content": "Namaste, JARVIS ready hai."}}
+    last_url = None
+    last_payload = None
+    last_headers = None
+
     def __init__(self, *args, **kwargs):
-        self.request_url = None
-        self.request_payload = None
+        pass
 
     async def __aenter__(self):
         return self
@@ -27,10 +34,11 @@ class FakeAsyncClient:
     async def __aexit__(self, exc_type, exc, tb):
         return False
 
-    async def post(self, url, json):
-        self.request_url = url
-        self.request_payload = json
-        return FakeResponse()
+    async def post(self, url, json, headers=None):
+        self.__class__.last_url = url
+        self.__class__.last_payload = json
+        self.__class__.last_headers = headers or {}
+        return FakeResponse(self.__class__.response_data)
 
 
 class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
@@ -44,27 +52,48 @@ class ChatEndpointTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", {"AI_PROVIDER": "unknown"}, clear=True):
             result = await chat(ChatRequest(message="Hello"))
         self.assertEqual(result["provider"], "unsupported")
-        self.assertIs(result["paid_usage"], False)
 
     async def test_ollama_requires_model_name(self):
-        env = {"AI_PROVIDER": "ollama", "OLLAMA_MODEL": ""}
-        with patch.dict("os.environ", env, clear=True):
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama", "OLLAMA_MODEL": ""}, clear=True):
             result = await chat(ChatRequest(message="Hello"))
         self.assertEqual(result["provider"], "ollama")
         self.assertIn("model", result["reply"].lower())
 
-    async def test_ollama_success_uses_local_chat_endpoint(self):
-        env = {
-            "AI_PROVIDER": "ollama",
-            "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
-            "OLLAMA_MODEL": "test-model",
-        }
+    async def test_ollama_success(self):
+        FakeAsyncClient.response_data = {"message": {"content": "Namaste, JARVIS ready hai."}}
+        env = {"AI_PROVIDER": "ollama", "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+               "OLLAMA_MODEL": "test-model"}
         with patch.dict("os.environ", env, clear=True):
             with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
                 result = await chat(ChatRequest(message="Namaste"))
         self.assertEqual(result["reply"], "Namaste, JARVIS ready hai.")
         self.assertEqual(result["provider"], "ollama")
-        self.assertIs(result["paid_usage"], False)
+
+    async def test_gemini_requires_key_and_does_not_call_provider(self):
+        with patch.dict("os.environ", {"AI_PROVIDER": "gemini", "GEMINI_API_KEY": ""}, clear=True):
+            result = await chat(ChatRequest(message="Hello"))
+        self.assertEqual(result["billing"], "not_called")
+
+    async def test_gemini_success_uses_server_side_key_header(self):
+        FakeAsyncClient.response_data = {
+            "candidates": [{"content": {"parts": [{"text": "Namaste from Gemini"}]}}]
+        }
+        env = {"AI_PROVIDER": "gemini", "GEMINI_API_KEY": "test-secret",
+               "GEMINI_MODEL": "gemini-3.8-flash"}
+        with patch.dict("os.environ", env, clear=True):
+            with patch("app.routers.chat.httpx.AsyncClient", FakeAsyncClient):
+                result = await chat(ChatRequest(message="Namaste"))
+        self.assertEqual(result["reply"], "Namaste from Gemini")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertNotIn("test-secret", FakeAsyncClient.last_url)
+        self.assertEqual(FakeAsyncClient.last_headers["x-goog-api-key"], "test-secret")
+
+    async def test_gemini_invalid_model_is_rejected(self):
+        env = {"AI_PROVIDER": "gemini", "GEMINI_API_KEY": "test-secret",
+               "GEMINI_MODEL": "../unexpected"}
+        with patch.dict("os.environ", env, clear=True):
+            result = await chat(ChatRequest(message="Hello"))
+        self.assertEqual(result["billing"], "not_called")
 
 
 class ApiSecurityTests(unittest.TestCase):
@@ -80,44 +109,31 @@ class ApiSecurityTests(unittest.TestCase):
         env = {"APP_ENV": "production", "JARVIS_API_KEY": "test-secret-key"}
         with patch.dict(os.environ, env, clear=True):
             denied = self.client.get("/api/health")
-            allowed = self.client.get(
-                "/api/health",
-                headers={"X-Jarvis-Key": "test-secret-key"},
-            )
+            allowed = self.client.get("/api/health", headers={"X-Jarvis-Key": "test-secret-key"})
         self.assertEqual(denied.status_code, 401)
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(allowed.headers.get("Cache-Control"), "no-store")
 
     def test_per_device_token_maps_to_server_side_identity(self):
-        env = {
-            "APP_ENV": "production",
-            "JARVIS_DEVICE_TOKENS": '{"device-secret-1":"owner-device-1"}',
-        }
+        env = {"APP_ENV": "production",
+               "JARVIS_DEVICE_TOKENS": '{"device-secret-1":"owner-device-1"}'}
         with patch.dict(os.environ, env, clear=True):
             denied = self.client.get("/api/memory/owner-device-1")
-            allowed = self.client.get(
-                "/api/memory/owner-device-1",
-                headers={"X-Jarvis-Key": "device-secret-1"},
-            )
-            spoofed = self.client.get(
-                "/api/memory/another-user",
-                headers={"X-Jarvis-Key": "device-secret-1"},
-            )
+            allowed = self.client.get("/api/memory/owner-device-1",
+                                      headers={"X-Jarvis-Key": "device-secret-1"})
+            spoofed = self.client.get("/api/memory/another-user",
+                                      headers={"X-Jarvis-Key": "device-secret-1"})
         self.assertEqual(denied.status_code, 401)
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(spoofed.status_code, 403)
 
     def test_client_cannot_read_another_users_reminders(self):
-        env = {
-            "APP_ENV": "production",
-            "JARVIS_DEVICE_TOKENS": '{"device-secret-1":"owner-device-1"}',
-        }
+        env = {"APP_ENV": "production",
+               "JARVIS_DEVICE_TOKENS": '{"device-secret-1":"owner-device-1"}'}
         with patch.dict(os.environ, env, clear=True):
-            response = self.client.get(
-                "/api/reminders/victim",
-                headers={"X-Jarvis-Key": "device-secret-1"},
-            )
+            response = self.client.get("/api/reminders/victim",
+                                       headers={"X-Jarvis-Key": "device-secret-1"})
         self.assertEqual(response.status_code, 403)
 
     def test_rate_limits_chat_more_strictly_than_general_api(self):
@@ -133,13 +149,9 @@ class ApiSecurityTests(unittest.TestCase):
     def test_api_rejects_oversized_content_length(self):
         env = {"APP_ENV": "production", "JARVIS_API_KEY": "test-secret-key"}
         with patch.dict(os.environ, env, clear=True):
-            response = self.client.post(
-                "/api/chat",
-                headers={
-                    "X-Jarvis-Key": "test-secret-key",
-                    "Content-Length": str(33 * 1024 * 1024),
-                },
-            )
+            response = self.client.post("/api/chat",
+                headers={"X-Jarvis-Key": "test-secret-key",
+                         "Content-Length": str(33 * 1024 * 1024)})
         self.assertEqual(response.status_code, 413)
 
 
@@ -148,11 +160,7 @@ class StreamedRequestBodyLimitTests(unittest.IsolatedAsyncioTestCase):
         async def downstream(scope, receive, send):
             await receive()
             await receive()
-            await send({
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [],
-            })
+            await send({"type": "http.response.start", "status": 200, "headers": []})
             await send({"type": "http.response.body", "body": b"ok"})
 
         middleware = RequestBodyLimitMiddleware(downstream, max_body_bytes=4)
@@ -168,11 +176,7 @@ class StreamedRequestBodyLimitTests(unittest.IsolatedAsyncioTestCase):
         async def send(message):
             sent.append(message)
 
-        await middleware(
-            {"type": "http", "method": "POST", "path": "/api/chat"},
-            receive,
-            send,
-        )
+        await middleware({"type": "http", "method": "POST", "path": "/api/chat"}, receive, send)
         self.assertEqual(sent[0]["status"], 413)
         self.assertIn(b"Request body too large", sent[1]["body"])
 

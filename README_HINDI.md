@@ -3,47 +3,39 @@
 यह Free-First modular starter project है। इसमें Android app, FastAPI backend scaffold और GitHub Actions APK workflow है।
 
 ## अभी उपलब्ध
-- Android chat screen
-- Hindi speech-recognition hand-off (फोन पर उपलब्ध speech service पर निर्भर)
-- Android Text-to-Speech
+- Android chat screen, Hindi speech-recognition hand-off और Android Text-to-Speech
 - फोन में local notes, tasks और chat history
 - Backend health, local JSON memory, safe agent-plan draft, PDF/DOCX/XLSX/TXT/MD extraction और DuckDuckGo Instant Answer search endpoint
 - Android chat का configurable HTTPS backend connection
-- Backend में optional free local Ollama adapter; default रूप से बंद
+- Backend में optional Ollama और Gemini Developer API adapters; default रूप से बंद
+
+## Gemini Free Tier Chat (वैकल्पिक)
+Backend में Gemini Developer API का adapter मौजूद है। इसे चालू करने के लिए Google AI Studio के eligible FREE-tier project की API key को hosting provider के private environment secret में रखें:
+- `AI_PROVIDER=gemini`
+- `GEMINI_API_KEY=<secret>`
+- `GEMINI_MODEL=gemini-3.8-flash` (यदि आपके AI Studio project में यह model उपलब्ध हो)
+
+**सुरक्षा और खर्च:** `AI_PROVIDER=disabled` default है। API key कभी Android app, GitHub source या chat में न डालें। Google AI Studio में project को Free tier पर ही रखें और Cloud Billing link / paid tier activate न करें। Free quota सीमित और account/project eligibility पर निर्भर है; quota खत्म होने पर request असफल हो सकती है। यह code provider की billing tier को स्वयं verify या paid usage को तकनीकी रूप से रोक नहीं सकता। इसलिए free-tier eligibility और billing status owner को AI Studio में जाँचना होगा। Google free-tier usage की data handling paid tier से अलग हो सकती है; संवेदनशील निजी जानकारी भेजने से पहले Google की current terms पढ़ें।
+
+Official setup: Google AI Studio docs में API key और billing upgrade का विवरण उपलब्ध है। कोई API key इस repository में commit नहीं की गई है।
 
 ## Free local AI (Ollama)
-Paid API key की जरूरत नहीं है। Ollama को उसी private server या backend network पर चलाना होगा जहाँ FastAPI backend पहुँच सके।
-
-1. Backend machine पर Ollama install करें और एक compatible model डाउनलोड करें।
-2. `.env.example` की copy `.env` बनाएँ।
-3. `AI_PROVIDER=ollama` और `OLLAMA_MODEL` में डाउनलोड किए गए model का exact नाम भरें।
-4. `OLLAMA_BASE_URL` को Ollama server के address पर रखें।
-5. Backend restart करें।
-
-Default `AI_PROVIDER=disabled` ही रखें जब तक local model तैयार न हो। Ollama और model चलाने के लिए पर्याप्त RAM/CPU/GPU चाहिए। यह setup paid API usage नहीं करता, लेकिन hosting/server की लागत हो सकती है।
+Paid API key की जरूरत नहीं है। Ollama को उसी private server या backend network पर चलाना होगा जहाँ FastAPI backend पहुँच सके। पर्याप्त RAM/CPU/GPU और hosting की जरूरत होगी। आपके पास अलग computer न होने पर यह विकल्प अभी practical नहीं है।
 
 ## सुरक्षा (अभी का baseline और deployment शर्तें)
-- Production में हर `/api/` endpoint पर authentication जरूरी है। बेहतर विकल्प `JARVIS_DEVICE_TOKENS` है: JSON map में हर trusted device के लिए अलग लंबा random token और server-side user ID रखें। Token हटाकर उस device का access revoke किया जा सकता है। `JARVIS_API_KEY` केवल legacy single-device fallback है।
-- Android app `X-Jarvis-Key` भेजता है और token को Android Keystore AES-GCM encryption से फोन पर रखता है। फिर भी compromised/rooted phone या runtime instrumentation से token चोरी हो सकता है; mobile client में कोई secret 100% सुरक्षित नहीं होता।
+- Production में हर `/api/` endpoint पर authentication जरूरी है। बेहतर विकल्प `JARVIS_DEVICE_TOKENS` है: हर trusted device के लिए अलग लंबा random token रखें; token हटाकर access revoke किया जा सकता है।
+- Android app `X-Jarvis-Key` भेजता है और token को Android Keystore AES-GCM encryption से फोन पर रखता है। Compromised/rooted phone पर runtime data उजागर हो सकता है।
 - Backend authenticated identity से Memory/Reminders का owner तय करता है; client द्वारा भेजा गया `user_id` भरोसेमंद नहीं माना जाता।
-- API पर request-size limit, per-IP in-process rate limit, security headers और production में docs/OpenAPI बंद करने की व्यवस्था है। Rate limit process-local है; multi-worker/public deployment में reverse proxy/WAF या shared rate-limit store जरूरी है।
-- Production CORS में केवल exact trusted origins रखें; wildcard निषिद्ध है। Android native requests पर CORS लागू नहीं होता, इसलिए CORS authentication का विकल्प नहीं है।
-- Public deployment से पहले HTTPS/TLS reverse proxy, firewall, secret manager/environment secrets, persistent database with backups, log redaction, monitoring, dependency/security scanning और restore test जरूरी हैं। TLS proxy को forwarded headers केवल trusted proxy से स्वीकार करने चाहिए।
-- अभी JSON file storage production-grade encrypted database नहीं है; Android notes/history भी app-private storage में हैं, end-to-end encrypted नहीं। इस चरण को full security certification न समझें।
-- Paid AI default रूप से disabled है। कोई paid provider या billing अपने-आप enable नहीं होती।
+- API पर request-size limit, per-IP in-process rate limit, security headers और production में docs/OpenAPI बंद करने की व्यवस्था है। Public multi-worker deployment में shared rate-limit store/WAF जरूरी है।
+- Production CORS में केवल exact trusted origins रखें। Public deployment से पहले HTTPS/TLS reverse proxy, firewall, secret manager, persistent database, backups, log redaction और monitoring जरूरी हैं।
+- अभी JSON file storage production-grade encrypted database नहीं है; इस चरण को full security certification न समझें।
+- कोई AI provider अपने-आप enable नहीं होता; paid provider/billing स्वतः सक्रिय नहीं होती।
 
 ## अभी उपलब्ध नहीं
-यह अभी ChatGPT-जैसा पूर्ण AI नहीं है। Production-grade identity lifecycle, encrypted database, robust distributed rate limiting, deployment hardening, Android encrypted local-data migration, device enrollment/revocation UI, Android notifications/calendar, image/video model integration और वास्तविक phone automation अगले milestones हैं। Local Ollama adapter जोड़ने से अपने-आप hosted AI चालू नहीं होता।
+यह अभी पूर्ण ChatGPT-जैसा AI नहीं है। Backend hosting, real provider key setup, durable encrypted database, notifications/calendar, full image/video analysis और वास्तविक phone automation अभी बाकी हैं।
 
 ## Build APK
 GitHub Actions में सफल build के बाद `JARVIS-ULTRA-AI-APK` artifact डाउनलोड करें।
 
-## Backend (optional)
-Python 3.11+ पर:
-1. `cd backend`
-2. `python -m venv .venv`
-3. Activate virtual environment
-4. `pip install -r requirements.txt`
-5. `uvicorn app.main:app --reload`
-
-Paid provider default रूप से disabled है। API keys Android app या GitHub public repository में commit न करें।
+## Backend
+Python 3.11+ पर `pip install -r requirements.txt` के बाद `uvicorn app.main:app --reload` चलाएँ। Production deployment से पहले सुरक्षा निर्देश पूरे करें।
